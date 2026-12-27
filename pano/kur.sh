@@ -49,7 +49,6 @@ cp "$KOK/simge.icns" "$APP/Contents/Resources/"
 xattr -cr "$APP"
 # Sabit kimlik: güncelleme sonrası macOS izinleri yeniden sormasın.
 codesign --force --sign - -r='designated => identifier "com.yigit.pano"' "$APP" >> "$KAYIT" 2>&1
-pkill -x Pano 2>/dev/null || true
 mkdir -p "$HOME/Applications"
 if [ -f "$KOK/hazir-metinler.json" ]; then
   mkdir -p -m 700 "$HOME/Library/Application Support/Pano"
@@ -64,6 +63,12 @@ rm -rf "$D"
 touch "$HEDEF"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HEDEF" 2>/dev/null || true
 mdimport "$HEDEF" 2>/dev/null || true
-open "$HEDEF"
+# Yeniden başlatma ayrı bir oturumda: güncellemeyi başlatan uygulama kapanınca bu iş de kesilmesin.
+/usr/bin/perl -MPOSIX -e 'fork && exit; POSIX::setsid(); exec @ARGV' /bin/bash -c '
+  sleep 1
+  pkill -x Pano
+  for i in $(seq 25); do pgrep -x Pano >/dev/null || break; sleep 0.2; done
+  open "$0"
+' "$HEDEF" </dev/null >/dev/null 2>&1
 echo
 echo "Pano kuruldu. Açmak için ⌘⇧V."

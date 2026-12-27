@@ -101,6 +101,7 @@ struct PanoGorunumu: View {
                 Button("Clear history (keeps pinned)") { depo.temizle() }
                 Button("Quit Pano") { NSApp.terminate(nil) }
                 Divider()
+                Button("Update Now") { Task { @MainActor in _ = await Guncelleyici.ortak?.simdiBak() } }
                 Text("Version \(Guncelleyici.surum)")
             } label: { Image(systemName: "gearshape.fill").foregroundStyle(Renkler.yazi) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()

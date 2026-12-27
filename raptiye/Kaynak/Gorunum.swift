@@ -346,6 +346,8 @@ struct AnaPanel: View {
             Toggle("Open at login", isOn: $giris).onChange(of: giris) { _, g in Giris.acik = g }
             Toggle("Update automatically (version \(Guncelleyici.surum))", isOn: $oto).onChange(of: oto) { _, y in Guncelleyici.acikMi = y }
 
+            GuncelleDugmesi()
+
             Text("New note: ⌃⌘N, photo: ⌃⌘P, plan: ⌃⌘L. Hover over an item: the top right handle rotates it, the bottom right one resizes it. Right-click for more.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 

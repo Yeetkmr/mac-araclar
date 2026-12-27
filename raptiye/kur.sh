@@ -49,7 +49,6 @@ cp "$KOK/simge.icns" "$APP/Contents/Resources/"
 xattr -cr "$APP"
 # Sabit kimlik: güncelleme sonrası macOS izinleri yeniden sormasın.
 codesign --force --sign - -r='designated => identifier "com.yigit.raptiye"' "$APP" >> "$KAYIT" 2>&1
-pkill -x Raptiye 2>/dev/null || true
 mkdir -p "$HOME/Applications"
 rm -rf "$HEDEF"
 cp -R "$APP" "$HEDEF"
@@ -60,6 +59,12 @@ rm -rf "$D"
 touch "$HEDEF"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HEDEF" 2>/dev/null || true
 mdimport "$HEDEF" 2>/dev/null || true
-open "$HEDEF"
+# Yeniden başlatma ayrı bir oturumda: güncellemeyi başlatan uygulama kapanınca bu iş de kesilmesin.
+/usr/bin/perl -MPOSIX -e 'fork && exit; POSIX::setsid(); exec @ARGV' /bin/bash -c '
+  sleep 1
+  pkill -x Raptiye
+  for i in $(seq 25); do pgrep -x Raptiye >/dev/null || break; sleep 0.2; done
+  open "$0"
+' "$HEDEF" </dev/null >/dev/null 2>&1
 echo
 echo "Raptiye kuruldu. Yeni not ⌃⌘N, fotoğraf ⌃⌘P."

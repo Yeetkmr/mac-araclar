@@ -7,4 +7,4 @@ Kişisel Mac araçları. macOS 14 ve üstü. Kurulum: `bash kur.sh`
 - `raptiye/`: duvar kâğıdına not, fotoğraf ve günün planını asar (⌃⌘N, ⌃⌘P, ⌃⌘L)
 - `ortak/`: otomatik güncelleme
 
-Yeni sürüm yayınlamak için ilgili klasördeki `SURUM` dosyasını artırıp `main` dalına gönder. Uygulamalar birkaç saat içinde kendini günceller.
+Yeni sürüm yayınlamak için ilgili klasördeki `SURUM` dosyasını artırıp `main` dalına gönder. Uygulamalar 10 dakika içinde kendini günceller.

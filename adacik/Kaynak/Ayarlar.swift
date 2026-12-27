@@ -146,6 +146,7 @@ struct Ayarlar: View {
                 .onChange(of: oto) { _, y in Guncelleyici.acikMi = y }
 
             HStack {
+                GuncelleDugmesi()
                 Spacer()
                 Button("Quit Adacık") { NSApp.terminate(nil) }
             }

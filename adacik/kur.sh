@@ -73,7 +73,6 @@ xattr -cr "$APP"
 codesign --force --sign - "$FW" >> "$KAYIT" 2>&1
 # Sabit kimlik: güncelleme sonrası macOS izinleri yeniden sormasın.
 codesign --force --sign - -r='designated => identifier "com.yigit.adacik"' "$APP" >> "$KAYIT" 2>&1
-pkill -x Adacik 2>/dev/null || true
 mkdir -p "$HOME/Applications"
 rm -rf "$HEDEF"
 cp -R "$APP" "$HEDEF"
@@ -84,6 +83,12 @@ rm -rf "$D"
 touch "$HEDEF"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HEDEF" 2>/dev/null || true
 mdimport "$HEDEF" 2>/dev/null || true
-open "$HEDEF"
+# Yeniden başlatma ayrı bir oturumda: güncellemeyi başlatan uygulama kapanınca bu iş de kesilmesin.
+/usr/bin/perl -MPOSIX -e 'fork && exit; POSIX::setsid(); exec @ARGV' /bin/bash -c '
+  sleep 1
+  pkill -x Adacik
+  for i in $(seq 25); do pgrep -x Adacik >/dev/null || break; sleep 0.2; done
+  open "$0"
+' "$HEDEF" </dev/null >/dev/null 2>&1
 echo
 echo "Bitti. Bir şarkı aç, adacık ortada belirecek. Tıklayınca açılır, ayarlar sağ üstteki dişlide."
