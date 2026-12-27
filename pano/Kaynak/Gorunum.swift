@@ -44,7 +44,7 @@ struct PanoGorunumu: View {
     @ObservedObject var depo: Depo
     @ObservedObject var durum: PanoDurumu
     @FocusState private var odak: Bool
-    @State private var oto = Guncelleyici.acikMi
+    @Yerel private var oto = Guncelleyici.acikMi
 
     var body: some View {
         let l = durum.liste(depo.kayitlar)
@@ -248,14 +248,14 @@ struct Onizleme: View {
     let k: Kayit
     @ObservedObject var depo: Depo
     @ObservedObject var durum: PanoDurumu
-    @State private var ad: String
+    @Yerel private var ad: String
     @FocusState private var adOdak: Bool
 
     init(k: Kayit, depo: Depo, durum: PanoDurumu) {
         self.k = k
         self.depo = depo
         self.durum = durum
-        _ad = State(initialValue: k.ad ?? "")
+        _ad = Yerel(initialValue: k.ad ?? "")
     }
 
     var body: some View {

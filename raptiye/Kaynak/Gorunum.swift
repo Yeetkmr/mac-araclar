@@ -18,8 +18,8 @@ struct ParcaGorunumu: View {
     let id: UUID
     @ObservedObject var depo: Depo
     @ObservedObject var durum: DuvarDurumu
-    @State private var bas: (fare: NSPoint, p: Parca)?
-    @State private var resim: NSImage?
+    @Yerel private var bas: (fare: NSPoint, p: Parca)?
+    @Yerel private var resim: NSImage?
     @FocusState private var odak: Bool
 
     var body: some View {
@@ -176,10 +176,10 @@ struct ParcaGorunumu: View {
 struct AnaPanel: View {
     @ObservedObject var depo: Depo
     @ObservedObject var durum: DuvarDurumu
-    @State private var gizli = false
-    @State private var hedef = false
-    @State private var oto = Guncelleyici.acikMi
-    @State private var giris = Giris.acik
+    @Yerel private var gizli = false
+    @Yerel private var hedef = false
+    @Yerel private var oto = Guncelleyici.acikMi
+    @Yerel private var giris = Giris.acik
     let gizle: (Bool) -> Void
 
     var body: some View {

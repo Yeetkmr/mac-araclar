@@ -7,7 +7,7 @@ struct Ayarlar: View {
     @ObservedObject var durum: Durum
     @ObservedObject var calan: Calan
     @ObservedObject var skor: Skor
-    @State private var oto = Guncelleyici.acikMi
+    @Yerel private var oto = Guncelleyici.acikMi
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
