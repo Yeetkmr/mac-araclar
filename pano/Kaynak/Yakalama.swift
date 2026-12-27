@@ -20,8 +20,8 @@ final class Yakalama {
     func kelime() {
         guard !suruyor else { return }
         guard Yapistirici.izinVar else {
-            Yapistirici.izinIste()
-            balon.goster("Önce Pano'ya Erişilebilirlik izni ver", "Sistem Ayarları, Gizlilik ve Güvenlik")
+            Yapistirici.izinSayfasi()
+            balon.goster("Önce Pano'ya izin ver", Yapistirici.izinYolu)
             return
         }
         suruyor = true

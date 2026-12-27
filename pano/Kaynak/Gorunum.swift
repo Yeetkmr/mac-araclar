@@ -149,7 +149,8 @@ struct PanoGorunumu: View {
     private func alt(_ k: Kayit?) -> some View {
         HStack(spacing: 14) {
             if durum.izinYok {
-                Button("Otomatik yapıştırma için Erişilebilirlik izni ver") { Yapistirici.izinIste() }
+                Button("Kendi yapıştırsın diye izin ver") { Yapistirici.izinSayfasi() }
+                    .help(Yapistirici.izinYolu)
                     .buttonStyle(.plain).foregroundStyle(.orange)
             }
             Spacer()

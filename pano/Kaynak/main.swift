@@ -38,6 +38,17 @@ enum Yapistirici {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
+    /// macOS 27.3'ten beri uygulamalar izin penceresi açamıyor. İstek Pano'yu "Son İsteyenler"e düşürür, gerisi elle yapılır.
+    static func izinSayfasi() {
+        izinIste()
+        if let u = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension") { NSWorkspace.shared.open(u) }
+    }
+
+    static var izinYolu: String {
+        if #available(macOS 27.3, *) { return "Sistem ve Uygulama Korumasını Geçersiz Kıl, +, Pano" }
+        return "Gizlilik ve Güvenlik, Erişilebilirlik, Pano"
+    }
+
     /// Öndeki uygulamaya ⌘V gönderir.
     static func gonder() {
         let k = CGEventSource(stateID: .combinedSessionState)
