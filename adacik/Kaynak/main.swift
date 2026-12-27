@@ -1,0 +1,443 @@
+import AppKit
+import Combine
+import ServiceManagement
+import SwiftUI
+
+final class AdacikPaneli: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    // macOS pencereyi menü çubuğunun altına itmesin.
+    override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { r }
+}
+
+final class IlkTikView: NSHostingView<Adacik> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+    private let calan = Calan()
+    private let durum = Durum()
+    private let raf = Raf()
+    private let skor = Skor()
+    private var guncelleyici: Guncelleyici?
+    private var panel: AdacikPaneli!
+    private let menu = NSMenu()
+    private var ayarPenceresi: NSWindow?
+    private var bagli = Set<AnyCancellable>()
+    private var izleyiciler: [Any] = []
+
+    private var fareZamanlayici: Timer?
+    private var iceride = false
+    private var kapamaIsi: DispatchWorkItem?
+    private var gizlemeIsi: DispatchWorkItem?
+
+    private var kaydirma: CGFloat = 0
+    private var kaydirildi = false
+    private var panoSayisi = NSPasteboard(name: .drag).changeCount
+    private var suruklemeZamanlayici: Timer?
+
+    private var duvarRengi: NSColor?
+    private var duvarAdresi: URL?
+
+    // MARK: Açılış
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        panel = AdacikPaneli(contentRect: NSRect(origin: .zero, size: Durum.pencere),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.isMovable = false
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        // Tam ekran uygulamalarda görünmez.
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        panel.ignoresMouseEvents = true
+        panel.acceptsMouseMovedEvents = true
+        let icerik = IlkTikView(rootView: Adacik(calan: calan, durum: durum, raf: raf, skor: skor))
+        icerik.sizingOptions = []
+        icerik.safeAreaRegions = []
+        let kap = BirakmaView(frame: NSRect(origin: .zero, size: Durum.pencere))
+        icerik.frame = kap.bounds
+        icerik.autoresizingMask = [.width, .height]
+        kap.addSubview(icerik)
+        kap.uygunMu = { [weak self] p in
+            guard let self, self.durum.surukleniyor else { return false }
+            return self.alan.contains(self.panel.convertPoint(toScreen: p))
+        }
+        kap.ustunde = { [weak self] u in
+            guard let self, self.durum.hedef != u else { return }
+            self.durum.hedef = u
+        }
+        kap.birakildi = { [weak self] u in
+            self?.raf.ekle(u)
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        }
+        panel.contentView = kap
+
+        menu.delegate = self
+        durum.ayarAc = { [weak self] in self?.renkleriAc() }
+        durum.kapat = { [weak self] in self?.ac(false) }
+
+        yerlestir()
+        NotificationCenter.default.addObserver(self, selector: #selector(yerlestir),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(alanDegisti),
+                                                          name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+
+        calan.$parca.map { p in (p != nil, p?.caliyor ?? false) }
+            .removeDuplicates { $0 == $1 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] d in self?.muzikDegisti(mevcut: d.0, caliyor: d.1) }
+            .store(in: &bagli)
+        raf.$dosyalar.map { !$0.isEmpty }.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] dolu in
+                guard let self, self.durum.rafDolu != dolu else { return }
+                withAnimation(Durum.acilma) {
+                    self.durum.rafDolu = dolu
+                    if !self.durum.ortaVar { self.durum.acik = false }
+                }
+                self.gosterGuncelle()
+            }
+            .store(in: &bagli)
+        skor.$canli.map(\.count).removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] n in
+                guard let self else { return }
+                withAnimation(Durum.acilma) { self.durum.skorEn = CGFloat(min(n, 2)) * SkorGorunumu.en }
+                self.gosterGuncelle()
+            }
+            .store(in: &bagli)
+        skor.acikMi = { [weak self] in self?.durum.skorAcik ?? false }
+        skor.basla()
+        raf.suruklemeBitti = { [weak self] in
+            guard let self else { return }
+            self.panoSayisi = NSPasteboard(name: .drag).changeCount
+            self.fareBak()
+        }
+        calan.$kapakRengi.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.renkGuncelle() }.store(in: &bagli)
+
+        durum.degisti = { [weak self] in
+            // Değer yayımlandıktan sonra çalışsın.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.duvarOku(); self?.renkGuncelle() } }
+        }
+        fareIzle()
+        duvarOku()
+        renkGuncelle()
+        calan.basla()
+        let g = Guncelleyici(klasor: "adacik") { [weak self] in
+            // Raftaki dosyalar kapanınca unutulur, o yüzden raf boşalana kadar beklenir.
+            guard let self else { return false }
+            return !self.durum.acik && !self.durum.rafDolu && self.durum.skorEn == 0 && self.ayarPenceresi == nil
+        }
+        g.basla()
+        guncelleyici = g
+    }
+
+    func applicationWillTerminate(_ n: Notification) { calan.kapat() }
+
+    /// Müzik yokken adacık görünmez. Uygulama yeniden açılınca ayarlar gelir, böylece hep ulaşılabilir kalır.
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows v: Bool) -> Bool {
+        renkleriAc()
+        return false
+    }
+
+    // MARK: Yer ve görünürlük
+
+    private var ekran: NSScreen? { NSScreen.screens.first }
+
+    @objc private func yerlestir() {
+        guard let e = ekran else { return }
+        let bar = e.frame.maxY - e.visibleFrame.maxY
+        durum.barBoyu = bar > 10 ? bar : 24
+        let b = Durum.pencere
+        panel.setFrame(NSRect(x: (e.frame.midX - b.width / 2).rounded(), y: e.frame.maxY - b.height,
+                              width: b.width, height: b.height), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    @objc private func alanDegisti() {
+        duvarOku()
+    }
+
+    /// Müzik kapanınca hemen, duraklatılınca bir süre sonra kaybolur.
+    private func muzikDegisti(mevcut: Bool, caliyor: Bool) {
+        gizlemeIsi?.cancel()
+        gizlemeIsi = nil
+        if mevcut && caliyor { muzikAyarla(true); return }
+        guard durum.muzikVar else { return }
+        let i = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.iceride && mevcut { self.muzikDegisti(mevcut: mevcut, caliyor: caliyor) } else { self.muzikAyarla(false) }
+        }
+        gizlemeIsi = i
+        DispatchQueue.main.asyncAfter(deadline: .now() + (mevcut ? 120 : 0.8), execute: i)
+    }
+
+    private func muzikAyarla(_ v: Bool) {
+        if durum.muzikVar != v {
+            // Son iş müzikse önce adacık kapanır, içi boş kutuya dönüşmez.
+            if v || durum.rafGorunur || durum.skorEn > 0 {
+                withAnimation(Durum.acilma) {
+                    durum.muzikVar = v
+                    if !durum.ortaVar { durum.acik = false }
+                }
+            } else {
+                durum.muzikVar = v
+            }
+        }
+        gosterGuncelle()
+    }
+
+    private func gosterGuncelle() { goster(durum.ortaVar || durum.skorEn > 0) }
+
+    private func goster(_ g: Bool) {
+        guard g != durum.gorunur else { return }
+        if g { panel.orderFrontRegardless() }
+        withAnimation(g ? Durum.acilma : Durum.kapanma) {
+            durum.gorunur = g
+            if !g { durum.acik = false } else if ayarPenceresi != nil && durum.ortaVar { durum.acik = true }
+        }
+    }
+
+    // MARK: Fare
+
+    /// Adacığın ekrandaki yeri. Çevresindeki saydam bölge tıklamaları alttaki uygulamaya geçirir.
+    private var alan: NSRect {
+        let b = durum.boyut
+        return NSRect(x: panel.frame.midX + durum.kayma - b.width / 2, y: panel.frame.maxY - b.height, width: b.width, height: b.height + 4)
+    }
+
+    private func fareIzle() {
+        let e: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged]
+        if let i = NSEvent.addGlobalMonitorForEvents(matching: e, handler: { [weak self] o in self?.genelOlay(o) }) {
+            izleyiciler.append(i)
+        }
+        if let i = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .scrollWheel, .rightMouseDown, .leftMouseDown], handler: { [weak self] o in
+            guard let self else { return o }
+            return self.yerelOlay(o)
+        }) {
+            izleyiciler.append(i)
+        }
+    }
+
+    private func genelOlay(_ o: NSEvent) {
+        switch o.type {
+        case .leftMouseDown:
+            panoSayisi = NSPasteboard(name: .drag).changeCount
+        case .leftMouseDragged:
+            suruklemeBak()
+        default:
+            break
+        }
+        fareBak()
+    }
+
+    // MARK: Dosya sürükleme
+
+    private func suruklemeBak() {
+        guard durum.rafAcik, !durum.surukleniyor, !raf.kendiSuruklemesi, let e = ekran else { return }
+        let f = NSEvent.mouseLocation
+        // Önce ucuz denetim: fare ekranın üst ortasında mı?
+        guard abs(f.x - e.frame.midX) < 240, f.y > e.frame.maxY - 130, f.y <= e.frame.maxY + 1 else { return }
+        let pano = NSPasteboard(name: .drag)
+        guard pano.changeCount != panoSayisi, pano.types?.contains(.fileURL) == true else { return }
+
+        kapamaIsi?.cancel()
+        panel.ignoresMouseEvents = false
+        panel.orderFrontRegardless()
+        withAnimation(Durum.acilma) {
+            durum.surukleniyor = true
+            durum.gorunur = true
+            durum.acik = true
+        }
+        let z = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.suruklemeSurer() }
+        }
+        RunLoop.main.add(z, forMode: .common)
+        suruklemeZamanlayici = z
+    }
+
+    private func suruklemeSurer() {
+        guard let e = ekran else { return }
+        let f = NSEvent.mouseLocation
+        let birakti = NSEvent.pressedMouseButtons & 1 == 0
+        let uzakta = abs(f.x - e.frame.midX) > 290 || f.y < e.frame.maxY - durum.acikBoy - 70
+        guard birakti || uzakta else { return }
+        suruklemeZamanlayici?.invalidate()
+        suruklemeZamanlayici = nil
+        // Bırakılan dosyanın rafa yazılması için kısa bir pay.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (birakti ? 0.2 : 0)) { [weak self] in
+            MainActor.assumeIsolated { self?.suruklemeBitir(birakti) }
+        }
+    }
+
+    private func suruklemeBitir(_ birakti: Bool) {
+        if birakti { panoSayisi = NSPasteboard(name: .drag).changeCount }
+        let icte = birakti && !raf.dosyalar.isEmpty && alan.contains(NSEvent.mouseLocation)
+        withAnimation(icte ? Durum.acilma : Durum.kapanma) {
+            durum.hedef = false
+            durum.surukleniyor = false
+            durum.rafDolu = !raf.dosyalar.isEmpty
+            if !icte && ayarPenceresi == nil { durum.acik = false }
+        }
+        gosterGuncelle()
+        // Fare içerideyse adacık açık kalır, çıkınca kapanır.
+        iceride = false
+        panel.ignoresMouseEvents = true
+        fareBak()
+    }
+
+    private func fareBak() {
+        if durum.surukleniyor { return }
+        // Sürükleme sürerken fare dışarı taşsa da adacık açık kalır.
+        if durum.surukle != nil { return }
+        let icte = durum.gorunur && alan.contains(NSEvent.mouseLocation)
+        guard icte != iceride else { return }
+        iceride = icte
+        panel.ignoresMouseEvents = !icte
+        if icte {
+            kapamaIsi?.cancel()
+            // Fare adacığın üstündeyken genel izleyici olay almaz, çıkışı bu yakalar.
+            fareZamanlayici = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.fareBak() }
+            }
+        } else {
+            fareZamanlayici?.invalidate()
+            fareZamanlayici = nil
+            let i = DispatchWorkItem { [weak self] in self?.ac(false) }
+            kapamaIsi = i
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: i)
+        }
+    }
+
+    private func ac(_ a: Bool) {
+        guard durum.gorunur, a != durum.acik, durum.ortaVar || !a, a || ayarPenceresi == nil else { return }
+        withAnimation(a ? Durum.acilma : Durum.kapanma) { durum.acik = a }
+    }
+
+    private func yerelOlay(_ o: NSEvent) -> NSEvent? {
+        guard o.window === panel else { return o }
+        switch o.type {
+        case .mouseMoved:
+            fareBak()
+        case .leftMouseDown:
+            // Yalnızca tıklayınca açılır. Basıldığı anda başlar, parmağın kalkmasını beklemez.
+            if !durum.acik { ac(true); return nil }
+        case .rightMouseDown:
+            if let v = panel.contentView { NSMenu.popUpContextMenu(menu, with: o, for: v) }
+            return nil
+        case .scrollWheel:
+            // Rafın üstünde kaydırma dosyalar arasında gezer.
+            if durum.acik, durum.rafDolu, Durum.pencere.height - o.locationInWindow.y > durum.rafUst { return o }
+            kaydir(o)
+            return nil
+        default:
+            break
+        }
+        return o
+    }
+
+    /// İki parmakla sola kaydırınca sonraki, sağa kaydırınca önceki şarkı. Her harekette bir kez.
+    private func kaydir(_ o: NSEvent) {
+        guard o.hasPreciseScrollingDeltas, o.momentumPhase.isEmpty else { return }
+        if o.phase.contains(.began) { kaydirma = 0; kaydirildi = false }
+        guard !kaydirildi, abs(o.scrollingDeltaX) > abs(o.scrollingDeltaY) else { return }
+        kaydirma += o.isDirectionInvertedFromDevice ? o.scrollingDeltaX : -o.scrollingDeltaX
+        guard abs(kaydirma) > 36 else { return }
+        kaydirildi = true
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        if kaydirma < 0 { calan.sonraki() } else { calan.onceki() }
+    }
+
+    // MARK: Renk
+
+    private func duvarOku() {
+        guard durum.kaynak == .duvar, let e = ekran, let url = NSWorkspace.shared.desktopImageURL(for: e) else { return }
+        guard url != duvarAdresi else { return }
+        duvarAdresi = url
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let r = Resim.kucult(url, 128).flatMap { Resim.baskinRenk($0) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.duvarRengi = r
+                    self?.renkGuncelle()
+                }
+            }
+        }
+    }
+
+    private func renkGuncelle() {
+        var p = durum.secilen
+        let otomatik: NSColor? = durum.kaynak == .kapak ? calan.kapakRengi : durum.kaynak == .duvar ? duvarRengi : nil
+        if let o = otomatik { p = Palet.uret(o, zemin: durum.secilen[.zemin]) }
+        guard p != durum.palet else { return }
+        withAnimation(.easeOut(duration: 0.25)) { durum.palet = p }
+    }
+
+    // MARK: Menü
+
+    func menuNeedsUpdate(_ m: NSMenu) {
+        m.removeAllItems()
+        if let h = calan.hata { m.addItem(withTitle: h, action: nil, keyEquivalent: ""); m.addItem(.separator()) }
+
+        m.addItem(oge("Ayarlar…", #selector(renkleriAc), nil, false))
+        m.addItem(.separator())
+        m.addItem(oge("Mac açılınca başlat", #selector(girisDegistir), nil, SMAppService.mainApp.status == .enabled))
+        m.addItem(oge("Adacık'tan çık", #selector(cik), nil, false))
+    }
+
+    private func oge(_ ad: String, _ s: Selector, _ deger: String?, _ secili: Bool) -> NSMenuItem {
+        let i = NSMenuItem(title: ad, action: s, keyEquivalent: "")
+        i.target = self
+        i.representedObject = deger
+        i.state = secili ? .on : .off
+        return i
+    }
+
+    // MARK: Renk penceresi
+
+    @objc private func renkleriAc() {
+        if ayarPenceresi == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: Ayarlar(durum: durum, calan: calan, skor: skor)))
+            w.title = "Adacık ayarları"
+            w.styleMask = [.titled, .closable]
+            w.isReleasedWhenClosed = false
+            w.delegate = self
+            w.center()
+            ayarPenceresi = w
+        }
+        ac(true)
+        NSApp.activate(ignoringOtherApps: true)
+        ayarPenceresi?.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ n: Notification) {
+        guard (n.object as? NSWindow) === ayarPenceresi else { return }
+        ayarPenceresi = nil
+        NSColorPanel.shared.orderOut(nil)
+        if !iceride { ac(false) }
+    }
+
+    @objc private func girisDegistir() {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
+        } catch {
+            NSApp.activate(ignoringOtherApps: true)
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    @objc private func cik() { NSApp.terminate(nil) }
+}
+
+MainActor.assumeIsolated {
+    let uygulama = NSApplication.shared
+    let temsilci = Uygulama()
+    uygulama.delegate = temsilci
+    uygulama.setActivationPolicy(.accessory)
+    withExtendedLifetime(temsilci) { uygulama.run() }
+}
