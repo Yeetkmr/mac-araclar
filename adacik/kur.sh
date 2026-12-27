@@ -57,6 +57,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleName</key><string>Adacık</string>
 <key>CFBundleDisplayName</key><string>Adacık</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>simge</string>
 <key>CFBundleShortVersionString</key><string>$(cat "$KOK/SURUM")</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -66,6 +67,8 @@ cat > "$APP/Contents/Info.plist" <<P
 P
 
 echo "3/3 Kuruluyor..."
+mkdir -p "$APP/Contents/Resources"
+cp "$KOK/simge.icns" "$APP/Contents/Resources/"
 xattr -cr "$APP"
 codesign --force --sign - "$FW" >> "$KAYIT" 2>&1
 # Sabit kimlik: güncelleme sonrası macOS izinleri yeniden sormasın.
@@ -74,6 +77,10 @@ pkill -x Adacik 2>/dev/null || true
 mkdir -p "$HOME/Applications"
 rm -rf "$HEDEF"
 cp -R "$APP" "$HEDEF"
+# Finder ve Spotlight yeni simgeyi hemen görsün.
+touch "$HEDEF"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HEDEF" 2>/dev/null || true
+mdimport "$HEDEF" 2>/dev/null || true
 open "$HEDEF"
 echo
 echo "Bitti. Bir şarkı aç, adacık ortada belirecek. Tıklayınca açılır, ayarlar sağ üstteki dişlide."

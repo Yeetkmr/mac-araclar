@@ -34,6 +34,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleName</key><string>Raptiye</string>
 <key>CFBundleDisplayName</key><string>Raptiye</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>simge</string>
 <key>CFBundleShortVersionString</key><string>$(cat "$KOK/SURUM")</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -43,6 +44,8 @@ cat > "$APP/Contents/Info.plist" <<P
 P
 
 echo "2/2 Kuruluyor..."
+mkdir -p "$APP/Contents/Resources"
+cp "$KOK/simge.icns" "$APP/Contents/Resources/"
 xattr -cr "$APP"
 # Sabit kimlik: güncelleme sonrası macOS izinleri yeniden sormasın.
 codesign --force --sign - -r='designated => identifier "com.yigit.raptiye"' "$APP" >> "$KAYIT" 2>&1
@@ -50,6 +53,10 @@ pkill -x Raptiye 2>/dev/null || true
 mkdir -p "$HOME/Applications"
 rm -rf "$HEDEF"
 cp -R "$APP" "$HEDEF"
+# Finder ve Spotlight yeni simgeyi hemen görsün.
+touch "$HEDEF"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HEDEF" 2>/dev/null || true
+mdimport "$HEDEF" 2>/dev/null || true
 open "$HEDEF"
 echo
 echo "Raptiye kuruldu. Yeni not ⌃⌘N, fotoğraf ⌃⌘P."
