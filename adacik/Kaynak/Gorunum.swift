@@ -329,7 +329,7 @@ struct Adacik: View {
             .offset(x: 76, y: ust)
 
             Group {
-                if p.sure > 0 { SureCubugu(parca: p, durum: durum) { calan.sar($0) } }
+                if p.sure > 0 { SureCubugu(parca: p, durum: durum) { calan.sar($0) }.allowsHitTesting(calan.ondekiMi) }
             }
             .frame(width: 314, height: 16)
             .modifier(Belirme(acik: a, gecikme: 0.08))
@@ -344,6 +344,15 @@ struct Adacik: View {
             .modifier(Belirme(acik: a, gecikme: 0.11))
             .offset(x: 18, y: ust + 74)
             .allowsHitTesting(a)
+
+            if calan.oynaticilar.count > 1 {
+                HStack(spacing: 5) { ForEach(calan.oynaticilar.prefix(3)) { kaynak($0) } }
+                    .frame(width: 314, height: 34, alignment: .trailing)
+                    .modifier(Belirme(acik: a, gecikme: 0.13))
+                    .offset(x: 18, y: ust + 74)
+                    .allowsHitTesting(a)
+                    .transition(.opacity)
+            }
 
             Button { durum.ayarAc?() } label: {
                 Image(systemName: "gearshape.fill")
@@ -372,6 +381,31 @@ struct Adacik: View {
                 .offset(x: a ? 284 : sol + Durum.kapaliEn - 26, y: a ? ust + 14 : (bar - 13) / 2)
                 .allowsHitTesting(false)
         }
+    }
+
+    /// Çalan uygulamalardan birine geçme düğmesi.
+    private func kaynak(_ o: Oynatici) -> some View {
+        let secili = calan.gosterilen == o.id
+        let renk = Color(nsColor: durum.palet[.dugme])
+        return Button { withAnimation(.easeInOut(duration: 0.25)) { calan.sec(o.id) } } label: {
+            Group {
+                if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: o.id) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: u.path)).resizable()
+                } else {
+                    Image(systemName: "play.square.fill").resizable().foregroundStyle(renk)
+                }
+            }
+            .frame(width: 20, height: 20)
+            .opacity(secili ? 1 : 0.5)
+            .padding(2)
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(renk.opacity(secili ? 1 : 0), lineWidth: 1.5))
+            .overlay(alignment: .topTrailing) {
+                if o.caliyor { Circle().fill(renk).frame(width: 6, height: 6).offset(x: 1, y: -1) }
+            }
+        }
+        .buttonStyle(BasmaStili(isik: renk, en: 24, boy: 24))
+        .help(o.baslik)
+        .accessibilityLabel("Şuna geç: \(o.baslik)")
     }
 
     private var kapak: some View {

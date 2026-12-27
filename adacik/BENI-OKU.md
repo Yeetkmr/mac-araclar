@@ -7,6 +7,7 @@ Terminal'de: `bash kur.sh` (bu klasörün içinden)
 
 ## Kullanım
 - Tıkla: açılır. Boş yere tıkla ya da fareyi uzaklaştır: kapanır.
+- Birden fazla uygulama çalıyorsa açılan bölümde sağ alttaki simgelerden geç.
 - İki parmakla sola kaydır: sonraki şarkı. Sağa kaydır: önceki.
 - Dosyayı ekranın üst ortasına sürükle: raf açılır, bırak. Oradan istediğin yere sürükle. × yalnızca raftan çıkarır.
 - Arsenal ya da Fenerbahçe oynarken skor solda belirir. Ayarlardaki Dene düğmesi örnek gösterir.
@@ -20,4 +21,4 @@ Ayarlardan çık, `~/Applications/Adacik.app` dosyasını sil.
 
 ## Yapı
 - `Kaynak/`: uygulama (Swift)
-- `Yardimci/mediaremote-adapter/`: çalan şarkıyı okuyan açık kaynak araç, ungive, BSD-3-Clause, sürüm 9e9dcbe
+- `Yardimci/mediaremote-adapter/`: çalan şarkıyı okuyan açık kaynak araç, ungive, BSD-3-Clause, sürüm 9e9dcbe. `players.m` ile `players` ve `sendto` komutları bizim ekimiz

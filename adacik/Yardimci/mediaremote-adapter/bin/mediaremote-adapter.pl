@@ -131,6 +131,8 @@ fail "Invalid function name: '$function_name'"
   || $function_name eq "shuffle"
   || $function_name eq "repeat"
   || $function_name eq "speed"
+  || $function_name eq "players"
+  || $function_name eq "sendto"
   || $function_name eq "test";
 
 sub parse_options {
@@ -286,6 +288,18 @@ elsif ($function_name eq "speed") {
   my $speed = shift @ARGV;
   fail "Missing speed for '$function_name' command" unless defined $speed;
   set_env_param($symbol_name, 0, "speed", "$speed");
+  $symbol_name = env_func($symbol_name);
+}
+elsif ($function_name eq "players") {
+  set_env_option_unsafe("micros");
+  $symbol_name = env_func($symbol_name);
+}
+elsif ($function_name eq "sendto") {
+  my $id = shift @ARGV;
+  my $bundle = shift @ARGV;
+  fail "Missing arguments for '$function_name' command" unless defined $bundle;
+  set_env_param($symbol_name, 0, "command", "$id");
+  set_env_param($symbol_name, 1, "bundle", "$bundle");
   $symbol_name = env_func($symbol_name);
 }
 elsif ($function_name eq "test") {

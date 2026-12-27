@@ -34,7 +34,9 @@ static bool preparePayload(NSMutableDictionary *data) {
 // Safari and Orion are both playing, --bundle-id=com.apple.WebKit.GPU matches
 // both of them. A plain get never has this ambiguity, since the system elects
 // only one now playing application.
-static NSArray *internal_get_for_bundle(NSString *bundleIdentifier) {
+// Adacik eki: "*" bütün uygulamalarla eşleşir.
+NSArray *internal_get_for_bundle(NSString *bundleIdentifier) {
+    const bool everyClient = [bundleIdentifier isEqualToString:@"*"];
     MediaRemote *mr = g_mediaRemote;
     if (!mr.getNowPlayingClients || !mr.nowPlayingClientGetBundleIdentifier ||
         !mr.nowPlayingClientGetProcessIdentifier || !mr.getLocalOrigin ||
@@ -71,7 +73,8 @@ static NSArray *internal_get_for_bundle(NSString *bundleIdentifier) {
             parentBundleID = [client
                 performSelector:@selector(parentApplicationBundleIdentifier)];
         }
-        if (![clientBundleID isEqualToString:bundleIdentifier] &&
+        if (!everyClient &&
+            ![clientBundleID isEqualToString:bundleIdentifier] &&
             ![parentBundleID isEqualToString:bundleIdentifier]) {
             continue;
         }

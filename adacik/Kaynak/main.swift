@@ -103,6 +103,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
                 self.gosterGuncelle()
             }
             .store(in: &bagli)
+        durum.$acik.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] a in self?.calan.acikDegisti(a) }.store(in: &bagli)
         skor.$canli.map(\.count).removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] n in
                 guard let self else { return }

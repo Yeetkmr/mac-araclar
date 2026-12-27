@@ -42,6 +42,21 @@ final class SatirOkuyucu: @unchecked Sendable {
     }
 }
 
+/// Müzik ya da video çalan bir uygulama.
+struct Oynatici: Identifiable, Equatable {
+    let id: String
+    var baslik: String
+    var caliyor: Bool
+}
+
+struct OynaticiListesi: @unchecked Sendable {
+    let liste: [[String: Any]]
+    init?(_ satir: Data) {
+        guard let l = (try? JSONSerialization.jsonObject(with: satir)) as? [[String: Any]] else { return nil }
+        liste = l.map { $0.filter { !($0.value is NSNull) } }
+    }
+}
+
 /// Çalan şarkıyı dinler ve oynatıcıya komut gönderir.
 @MainActor
 final class Calan: ObservableObject {
@@ -52,7 +67,23 @@ final class Calan: ObservableObject {
     @Published private(set) var kapakNo = 0
     @Published private(set) var hata: String?
 
+    /// Birden fazlaysa adacıkta simgeleri çıkar.
+    @Published private(set) var oynaticilar: [Oynatici] = []
+    /// Kullanıcının seçtiği uygulama. Boşsa macOS'un öne çıkardığı gösterilir.
+    @Published private(set) var secilen: String?
+    private var oynaticiBilgi: [String: [String: Any]] = [:]
+    private var oynaticiSureci: Process?
+    private var izleniyor = false
+
+    /// macOS'un öne çıkardığı uygulamanın bilgisi.
     private var bilgi: [String: Any] = [:]
+    private var ekrandaki: [String: Any] { secilen.flatMap { oynaticiBilgi[$0] } ?? bilgi }
+    private static func kimlik(_ b: [String: Any]) -> String? {
+        b["parentApplicationBundleIdentifier"] as? String ?? b["bundleIdentifier"] as? String
+    }
+    /// Gösterilen uygulama aynı zamanda macOS'un öne çıkardığı mı? Sarma yalnızca o zaman çalışır.
+    var ondekiMi: Bool { secilen == nil || secilen == Self.kimlik(bilgi) }
+    var gosterilen: String? { secilen ?? Self.kimlik(bilgi) }
     private var surec: Process?
     private var kapakIz: Int?
     private var ardArdaHata = 0
@@ -116,6 +147,68 @@ final class Calan: ObservableObject {
     func kapat() {
         kapaniyor = true
         surec?.terminate()
+        oynaticiSureci?.terminate()
+    }
+
+    // MARK: Birden fazla oynatıcı
+
+    /// Liste yalnızca adacık açıkken ya da elle seçim yapılmışken izlenir, boşuna pil harcamaz.
+    func acikDegisti(_ acik: Bool) {
+        // Kapanınca, seçilen uygulama susmuşsa yeniden otomatiğe döner.
+        if !acik, let s = secilen, oynaticiBilgi[s]?["playing"] as? Bool != true { sec(nil) }
+        izleniyor = acik || secilen != nil
+        if izleniyor { oynaticiIzle() } else { oynaticiSureci?.terminate() }
+    }
+
+    func sec(_ id: String?) {
+        guard secilen != id else { return }
+        beklenenCalma = nil
+        secilen = id
+        guncelle()
+    }
+
+    private func oynaticiIzle() {
+        guard oynaticiSureci == nil, !kapaniyor else { return }
+        let p = Self.perl(["players"])
+        let boru = Pipe()
+        p.standardOutput = boru
+        let okuyucu = SatirOkuyucu()
+        boru.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil; return }
+            for satir in okuyucu.ekle(d) {
+                guard let l = OynaticiListesi(satir) else { continue }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.oynaticilarGeldi(l) } }
+            }
+        }
+        p.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.oynaticiSureci = nil
+                    if self.izleniyor { self.oynaticiIzle() }
+                }
+            }
+        }
+        do { try p.run(); oynaticiSureci = p } catch {}
+    }
+
+    private func oynaticilarGeldi(_ l: OynaticiListesi) {
+        var b: [String: [String: Any]] = [:]
+        for o in l.liste {
+            guard let id = Self.kimlik(o) else { continue }
+            // Aynı uygulamanın birden fazla sekmesi varsa çalanı göster.
+            if b[id] != nil, o["playing"] as? Bool != true { continue }
+            b[id] = o
+        }
+        oynaticiBilgi = b
+        let y = b.map { Oynatici(id: $0.key, baslik: $0.value["title"] as? String ?? "", caliyor: $0.value["playing"] as? Bool ?? false) }
+            .sorted { $0.id < $1.id }
+        if y != oynaticilar { oynaticilar = y }
+        if let s = secilen {
+            if b[s] == nil { secilen = nil }
+            guncelle()
+        }
     }
 
     private func isle(_ g: Guncelleme) {
@@ -130,9 +223,9 @@ final class Calan: ObservableObject {
         guncelle()
     }
 
-    private func sayi(_ k: String) -> Double? { (bilgi[k] as? NSNumber)?.doubleValue }
-
     private func guncelle() {
+        let bilgi = ekrandaki
+        func sayi(_ k: String) -> Double? { (bilgi[k] as? NSNumber)?.doubleValue }
         guard let baslik = bilgi["title"] as? String, !baslik.isEmpty else {
             if parca != nil { parca = nil }
             kapakAyarla(nil)
@@ -194,6 +287,11 @@ final class Calan: ObservableObject {
         try? p.run()
     }
 
+    /// Elle başka uygulama seçildiyse komut yalnızca ona gider.
+    private func gonder(_ no: Int) {
+        if let s = secilen, !ondekiMi { komut(["sendto", String(no), s]) } else { komut(["send", String(no), "--force"]) }
+    }
+
     func calDuraklat() {
         guard var p = parca else { return }
         let simdi = Date()
@@ -202,14 +300,14 @@ final class Calan: ObservableObject {
         p.caliyor.toggle()
         beklenenCalma = (p.caliyor, simdi.addingTimeInterval(1.5))
         parca = p
-        komut(["send", "2", "--force"])
+        gonder(2)
     }
 
-    func sonraki() { komut(["send", "4", "--force"]) }
-    func onceki() { komut(["send", "5", "--force"]) }
+    func sonraki() { gonder(4) }
+    func onceki() { gonder(5) }
 
     func sar(_ saniye: Double) {
-        guard var p = parca else { return }
+        guard ondekiMi, var p = parca else { return }
         p.konum = saniye
         p.an = Date()
         parca = p
