@@ -108,6 +108,7 @@ struct PanoGorunumu: View {
                 .onChange(of: oto) { _, y in Guncelleyici.acikMi = y }
         }
         .padding(.horizontal, 18).frame(height: 54)
+        .background(TasimaAlani())
     }
 
     private var suzgecler: some View {
@@ -125,6 +126,7 @@ struct PanoGorunumu: View {
             if depo.duraklatildi { Text("Kayıt duraklatıldı").font(.system(size: 11)).foregroundStyle(.orange) }
         }
         .padding(.horizontal, 16).padding(.bottom, 10)
+        .background(TasimaAlani())
     }
 
     private func listeGorunumu(_ l: [Kayit]) -> some View {
@@ -159,6 +161,7 @@ struct PanoGorunumu: View {
         }
         .font(.system(size: 11)).foregroundStyle(Renkler.yazi)
         .padding(.horizontal, 16).frame(height: 32)
+        .background(TasimaAlani())
         .background(Renkler.vurgu.opacity(0.08))
     }
 

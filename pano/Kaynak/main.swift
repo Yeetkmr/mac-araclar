@@ -49,6 +49,17 @@ enum Yapistirici {
     }
 }
 
+/// Pencerenin boş yerinden tutup taşımak için.
+final class TasimaNSView: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with e: NSEvent) { window?.performDrag(with: e) }
+}
+
+struct TasimaAlani: NSViewRepresentable {
+    func makeNSView(context: Context) -> TasimaNSView { TasimaNSView(frame: .zero) }
+    func updateNSView(_ v: TasimaNSView, context: Context) {}
+}
+
 final class PanoPaneli: NSPanel {
     override var canBecomeKey: Bool { true }
 }
@@ -152,7 +163,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let f = NSEvent.mouseLocation
         if let e = NSScreen.screens.first(where: { $0.frame.contains(f) }) ?? NSScreen.main {
             let g = e.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: (g.midX - 380).rounded(), y: (g.midY - 200).rounded()))
+            // Her açılışta ortada başlar, açıkken istenen yere sürüklenebilir.
+            panel.setFrameOrigin(NSPoint(x: (g.midX - 380).rounded(), y: (g.midY - 240).rounded()))
         }
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
