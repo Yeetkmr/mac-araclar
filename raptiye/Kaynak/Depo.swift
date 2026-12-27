@@ -36,6 +36,14 @@ enum Kagit: String, Codable, CaseIterable {
     }
 }
 
+struct Madde: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var metin = ""
+    var bitti = false
+    /// Her sabah tiki silinip yeniden gelir.
+    var herGun = false
+}
+
 struct Parca: Codable, Identifiable, Equatable {
     var id = UUID()
     /// Boşsa nottur, doluysa klasördeki fotoğrafın adıdır.
@@ -50,10 +58,25 @@ struct Parca: Codable, Identifiable, Equatable {
     var yaziBoyu: Double = 17
     var cerceve = true
     var kilitli = false
+    /// Doluysa günün planıdır. İsteğe bağlı olduğu için eski kayıtlar da okunur.
+    var plan: [Madde]?
+    var planGunu: String?
 
-    /// Eğik dururken köşeler pencereden taşmasın diye bırakılan boşluk.
-    var pay: Double { 24 + 0.06 * max(en, boy) }
-    var pencere: NSRect { NSRect(x: x - pay, y: y - pay, width: en + 2 * pay, height: boy + 2 * pay) }
+    /// Hangi açıda durursa dursun köşeler pencereden taşmasın diye bırakılan boşluk.
+    var payX: Double {
+        let r = aci * .pi / 180
+        return 30 + max(0, (en * abs(cos(r)) + boy * abs(sin(r)) - en) / 2)
+    }
+    var payY: Double {
+        let r = aci * .pi / 180
+        return 30 + max(0, (en * abs(sin(r)) + boy * abs(cos(r)) - boy) / 2)
+    }
+    var pencere: NSRect { NSRect(x: x - payX, y: y - payY, width: en + 2 * payX, height: boy + 2 * payY) }
+
+    static func gun(_ d: Date = Date()) -> String {
+        let b = Calendar.current.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", b.year ?? 0, b.month ?? 0, b.day ?? 0)
+    }
 }
 
 @MainActor
@@ -68,6 +91,54 @@ final class Depo: ObservableObject {
     init() {
         try? FileManager.default.createDirectory(at: Self.klasor, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if let d = try? Data(contentsOf: Self.dosya), let p = try? JSONDecoder().decode([Parca].self, from: d) { parcalar = p }
+        planYenile()
+    }
+
+    // MARK: Günün planı
+
+    /// Yeni günde bitenler gider, bitmeyenler kalır, her gün tekrar edenlerin tiki silinir.
+    func planYenile() {
+        let bugun = Parca.gun()
+        for p in parcalar where p.plan != nil && p.planGunu != bugun {
+            degistir(p.id) {
+                $0.planGunu = bugun
+                $0.plan = ($0.plan ?? []).filter { $0.herGun || !$0.bitti }.map { m in
+                    var y = m
+                    y.bitti = false
+                    return y
+                }
+            }
+        }
+    }
+
+    func maddeEkle(_ id: UUID, _ metin: String) {
+        let t = metin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        degistir(id) { p in
+            p.plan = (p.plan ?? []) + [Madde(metin: t)]
+            // Kart sığdığı kadar aşağı uzar, üst kenarı yerinde kalır.
+            let gereken = min(900, 74 + Double(p.plan?.count ?? 0) * (p.yaziBoyu + 13))
+            if gereken > p.boy {
+                p.y -= gereken - p.boy
+                p.boy = gereken
+            }
+        }
+    }
+
+    func maddeDegistir(_ id: UUID, _ m: UUID, _ f: (inout Madde) -> Void) {
+        degistir(id) { p in
+            guard let i = p.plan?.firstIndex(where: { $0.id == m }) else { return }
+            f(&p.plan![i])
+        }
+    }
+
+    func maddeSil(_ id: UUID, _ m: UUID) { degistir(id) { p in p.plan?.removeAll { $0.id == m } } }
+
+    /// Yazarken içi boşaltılan maddeleri atar.
+    func boslariAt() {
+        for p in parcalar where p.plan != nil {
+            degistir(p.id) { p in p.plan?.removeAll { $0.metin.trimmingCharacters(in: .whitespaces).isEmpty } }
+        }
     }
 
     func al(_ id: UUID) -> Parca? { parcalar.first { $0.id == id } }

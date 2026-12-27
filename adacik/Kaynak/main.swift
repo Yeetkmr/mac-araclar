@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import ServiceManagement
 import SwiftUI
@@ -16,7 +17,16 @@ final class IlkTikView: NSHostingView<Adacik> {
 
 @MainActor
 final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+    static weak var ortak: Uygulama?
+
     private let calan = Calan()
+    private let sayac = Sayac()
+    private let kelime = KelimeSor()
+    private let sistem = Sistem()
+    private var bilgiIsi: DispatchWorkItem?
+    private var golIsi: DispatchWorkItem?
+    private var parlaIsi: DispatchWorkItem?
+    private var sayacKisayolu: EventHotKeyRef?
     private let durum = Durum()
     private let raf = Raf()
     private let skor = Skor()
@@ -43,6 +53,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     // MARK: Açılış
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        Self.ortak = self
         panel = AdacikPaneli(contentRect: NSRect(origin: .zero, size: Durum.pencere),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
@@ -57,7 +68,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         panel.ignoresMouseEvents = true
         panel.acceptsMouseMovedEvents = true
-        let icerik = IlkTikView(rootView: Adacik(calan: calan, durum: durum, raf: raf, skor: skor))
+        let icerik = IlkTikView(rootView: Adacik(calan: calan, durum: durum, raf: raf, skor: skor, sayac: sayac, kelime: kelime))
         icerik.sizingOptions = []
         icerik.safeAreaRegions = []
         let kap = BirakmaView(frame: NSRect(origin: .zero, size: Durum.pencere))
@@ -108,12 +119,15 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         skor.$canli.map(\.count).removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] n in
                 guard let self else { return }
-                withAnimation(Durum.acilma) { self.durum.skorEn = CGFloat(min(n, 2)) * SkorGorunumu.en }
+                withAnimation(Durum.acilma) { self.skorEnAyarla(n) }
                 self.gosterGuncelle()
             }
             .store(in: &bagli)
         skor.acikMi = { [weak self] in self?.durum.skorAcik ?? false }
+        skor.hatirlat = { [weak self] s in self?.bilgiGoster(Bilgi(simge: "soccerball", yazi: s, oran: nil), 10) }
+        skor.gol = { [weak self] in self?.golKutla() }
         skor.basla()
+        ekleriKur()
         raf.suruklemeBitti = { [weak self] in
             guard let self else { return }
             self.panoSayisi = NSPasteboard(name: .drag).changeCount
@@ -133,13 +147,117 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         let g = Guncelleyici(klasor: "adacik") { [weak self] in
             // Raftaki dosyalar kapanınca unutulur, o yüzden raf boşalana kadar beklenir.
             guard let self else { return false }
-            return !self.durum.acik && !self.durum.rafDolu && self.durum.skorEn == 0 && self.ayarPenceresi == nil
+            return !self.durum.acik && !self.durum.rafDolu && self.sayac.evre == .kapali && self.kelime.soru == nil && self.durum.skorEn == 0 && self.ayarPenceresi == nil
         }
         g.basla()
         guncelleyici = g
     }
 
-    func applicationWillTerminate(_ n: Notification) { calan.kapat() }
+    func applicationWillTerminate(_ n: Notification) {
+        sayac.kaydet()
+        calan.kapat()
+    }
+
+    // MARK: Sayaç, kelime, ses ve şarj
+
+    private func ekleriKur() {
+        sayac.$evre.map { $0 != .kapali }.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] v in self?.ortaDegistir { $0.sayacVar = v } }.store(in: &bagli)
+        sayac.bitti = { [weak self] e in
+            guard let self else { return }
+            self.bilgiGoster(e == .calisma
+                ? Bilgi(simge: "cup.and.saucer.fill", yazi: "Mola zamanı, \(self.sayac.molaDk) dk", oran: nil)
+                : Bilgi(simge: "book.fill", yazi: "Mola bitti, tıkla başla", oran: nil), 12)
+            self.parlat()
+        }
+        kelime.$soru.map { $0 != nil }.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] v in self?.ortaDegistir { $0.kelimeVar = v } }.store(in: &bagli)
+        kelime.uygunMu = { [weak self] in
+            guard let self, !self.durum.acik, self.sayac.evre != .calisma else { return false }
+            // Bilgisayar başında kimse yoksa boşuna sormaz.
+            let bos = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved)
+            let tus = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+            return min(bos, tus) < 60
+        }
+        kelime.basla()
+        sistem.goster = { [weak self] b in
+            guard let self, self.durum.sistemAcik else { return }
+            self.bilgiGoster(b, 1.6)
+        }
+        sistem.basla()
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sayac.gunDenetle() }
+        }
+
+        // ⌃⌘A sayacı başlatır ya da duraklatır. Müzik yokken adacık görünmediği için gerekli.
+        var tur = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { Uygulama.ortak?.sayacKisayoluBasildi() } }
+            return noErr
+        }, 1, &tur, nil, nil)
+        let kimlik = EventHotKeyID(signature: OSType(0x41444143), id: 1)
+        RegisterEventHotKey(UInt32(kVK_ANSI_A), UInt32(controlKey | cmdKey), kimlik, GetApplicationEventTarget(), 0, &sayacKisayolu)
+    }
+
+    fileprivate func sayacKisayoluBasildi() { if durum.sayacAcik { sayac.bas() } }
+
+    /// Ortadaki içeriklerden biri gelir ya da gider. Geriye bir şey kalmadıysa adacık önce kapanır.
+    private func ortaDegistir(_ f: @escaping (Durum) -> Void) {
+        withAnimation(Durum.acilma) {
+            f(durum)
+            if !durum.ortaVar { durum.acik = false }
+        }
+        gosterGuncelle()
+    }
+
+    private func bilgiGoster(_ b: Bilgi, _ sure: Double) {
+        guard !durum.surukleniyor, !durum.acik || sure > 5 else { return }
+        // Hatırlatma ekrandayken ses ayarı onu silmesin.
+        if sure < 5, let i = bilgiIsi, !i.isCancelled, let e = durum.bilgi, e.oran == nil, b.oran != nil { return }
+        bilgiIsi?.cancel()
+        if durum.bilgi == nil { ortaDegistir { $0.bilgi = b } } else { durum.bilgi = b }
+        bilgiKapat(sure)
+    }
+
+    private func bilgiKapat(_ sure: Double) {
+        let i = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // Kullanıcı adacığın içindeyse altından çekilmez.
+            if self.iceride && self.durum.acik { self.bilgiKapat(1); return }
+            self.ortaDegistir { $0.bilgi = nil }
+        }
+        bilgiIsi = i
+        DispatchQueue.main.asyncAfter(deadline: .now() + sure, execute: i)
+    }
+
+    private func parlat() {
+        parlaIsi?.cancel()
+        withAnimation(.easeInOut(duration: 0.6).repeatCount(5, autoreverses: true)) { durum.parla = true }
+        let i = DispatchWorkItem { [weak self] in withAnimation(.easeOut(duration: 0.6)) { self?.durum.parla = false } }
+        parlaIsi = i
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2, execute: i)
+    }
+
+    private func skorEnAyarla(_ n: Int) {
+        durum.skorEn = CGFloat(min(n, 2)) * (SkorGorunumu.en + (durum.golBuyuk ? SkorGorunumu.golEk : 0))
+    }
+
+    private func golKutla() {
+        golIsi?.cancel()
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
+            durum.golBuyuk = true
+            skorEnAyarla(skor.canli.count)
+        }
+        let i = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            withAnimation(Durum.kapanma) {
+                self.durum.golBuyuk = false
+                self.skorEnAyarla(self.skor.canli.count)
+            }
+        }
+        golIsi = i
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7, execute: i)
+    }
 
     /// Müzik yokken adacık görünmez. Uygulama yeniden açılınca ayarlar gelir, böylece hep ulaşılabilir kalır.
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows v: Bool) -> Bool {
@@ -182,7 +300,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private func muzikAyarla(_ v: Bool) {
         if durum.muzikVar != v {
             // Son iş müzikse önce adacık kapanır, içi boş kutuya dönüşmez.
-            if v || durum.rafGorunur || durum.skorEn > 0 {
+            if v || durum.rafGorunur || durum.skorEn > 0 || durum.sayacVar || durum.kelimeVar || durum.bilgi != nil {
                 withAnimation(Durum.acilma) {
                     durum.muzikVar = v
                     if !durum.ortaVar { durum.acik = false }
@@ -404,7 +522,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
 
     @objc private func renkleriAc() {
         if ayarPenceresi == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: Ayarlar(durum: durum, calan: calan, skor: skor)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: Ayarlar(durum: durum, calan: calan, skor: skor, sayac: sayac, kelime: kelime)))
             w.title = "Adacık ayarları"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false

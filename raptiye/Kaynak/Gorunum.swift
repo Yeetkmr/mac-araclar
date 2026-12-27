@@ -9,6 +9,7 @@ final class DuvarDurumu: ObservableObject {
     @Published var ustunde: UUID?
     var notEkle: (() -> Void)?
     var fotoEkle: (() -> Void)?
+    var planEkle: (() -> Void)?
     var panelAc: (() -> Void)?
     var pencereAyarla: ((UUID) -> Void)?
 }
@@ -20,6 +21,9 @@ struct ParcaGorunumu: View {
     @ObservedObject var durum: DuvarDurumu
     @Yerel private var bas: (fare: NSPoint, p: Parca)?
     @Yerel private var resim: NSImage?
+    /// Döndürme başlarken farenin açısı ve parçanın duruşu.
+    @Yerel private var donus: (fare: Double, aci: Double)?
+    @Yerel private var yeni = ""
     @FocusState private var odak: Bool
 
     var body: some View {
@@ -29,14 +33,15 @@ struct ParcaGorunumu: View {
                 govde(p, yaziliyor)
                     .frame(width: p.en, height: p.boy)
                     .shadow(color: .black.opacity(0.45), radius: bas == nil ? 7 : 16, y: bas == nil ? 4 : 10)
-                    .overlay(alignment: .bottomTrailing) { if durum.ustunde == id && !p.kilitli { boyutKolu(p) } }
+                    .overlay(alignment: .bottomTrailing) { if kolVar(p) { boyutKolu(p) } }
+                    .overlay(alignment: .topTrailing) { if kolVar(p) && !yaziliyor { dondurmeKolu(p) } }
                 raptiye(p).offset(y: -9)
             }
             .rotationEffect(.degrees(yaziliyor ? 0 : p.aci))
             .scaleEffect(bas == nil ? 1 : 1.02)
             .animation(.spring(response: 0.3, dampingFraction: 0.65), value: bas == nil)
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: yaziliyor)
-            .frame(width: p.en + 2 * p.pay, height: p.boy + 2 * p.pay)
+            .frame(width: p.en + 2 * p.payX, height: p.boy + 2 * p.payY)
             .contextMenu { menu(p) }
             .onAppear { if let f = p.foto { resim = NSImage(contentsOf: Depo.klasor.appendingPathComponent(f)) } }
         }
@@ -56,6 +61,8 @@ struct ParcaGorunumu: View {
             .clipShape(RoundedRectangle(cornerRadius: p.cerceve ? 3 : 10, style: .continuous))
             .contentShape(Rectangle())
             .gesture(tasi(p))
+        } else if p.plan != nil {
+            planGovdesi(p, yaziliyor)
         } else {
             let yazi = Color(nsColor: p.kagit.yazi)
             ZStack(alignment: .topLeading) {
@@ -80,6 +87,90 @@ struct ParcaGorunumu: View {
             .gesture(tasi(p), including: yaziliyor ? .subviews : .all)
             .simultaneousGesture(TapGesture(count: 2).onEnded { if !yaziliyor { durum.duzenlenen = id } })
         }
+    }
+
+    private func planGovdesi(_ p: Parca, _ yaziliyor: Bool) -> some View {
+        let yazi = Color(nsColor: p.kagit.yazi)
+        let maddeler = p.plan ?? []
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(nsColor: p.kagit.zemin))
+                .contentShape(Rectangle())
+                .gesture(tasi(p))
+                .simultaneousGesture(TapGesture(count: 2).onEnded { if !yaziliyor { durum.duzenlenen = id } })
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(Self.gunAdi()).fontWeight(.bold)
+                    Spacer()
+                    if !maddeler.isEmpty {
+                        Text("\(maddeler.filter(\.bitti).count)/\(maddeler.count)").monospacedDigit().opacity(0.7)
+                    }
+                }
+                .allowsHitTesting(false)
+                ForEach(maddeler) { m in maddeSatiri(p, m, yaziliyor) }
+                if yaziliyor {
+                    TextField("Yeni madde yaz, ↩ ile ekle", text: $yeni)
+                        .textFieldStyle(.plain)
+                        .focused($odak)
+                        .onSubmit { yeniyiEkle(); odak = true }
+                        .onAppear { odak = true }
+                } else if maddeler.isEmpty {
+                    Text("Madde eklemek için çift tıkla").opacity(0.5).allowsHitTesting(false)
+                }
+            }
+            .padding(EdgeInsets(top: 20, leading: 14, bottom: 10, trailing: 14))
+        }
+        .font(.system(size: p.yaziBoyu, weight: .medium, design: .rounded))
+        .foregroundStyle(yazi)
+        .tint(yazi)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .onChange(of: yaziliyor) { _, y in if !y { yeniyiEkle() } }
+    }
+
+    @ViewBuilder private func maddeSatiri(_ p: Parca, _ m: Madde, _ yaziliyor: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { depo.maddeDegistir(id, m.id) { $0.bitti.toggle() } }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: m.bitti ? "checkmark.circle.fill" : "circle")
+                    if !yaziliyor {
+                        Text(m.metin).strikethrough(m.bitti).opacity(m.bitti ? 0.5 : 1).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if m.herGun { Image(systemName: "repeat").font(.system(size: p.yaziBoyu * 0.65)).opacity(0.6) }
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(m.bitti ? "\(m.metin), bitti" : m.metin)
+            if yaziliyor {
+                TextField("", text: Binding(
+                    get: { depo.al(id)?.plan?.first { $0.id == m.id }?.metin ?? "" },
+                    set: { y in depo.maddeDegistir(id, m.id) { $0.metin = y } }))
+                    .textFieldStyle(.plain)
+                Button { depo.maddeDegistir(id, m.id) { $0.herGun.toggle() } } label: {
+                    Image(systemName: "repeat").opacity(m.herGun ? 1 : 0.3)
+                }
+                .buttonStyle(.plain)
+                .help("Her gün tekrar et")
+                Button { depo.maddeSil(id, m.id) } label: { Image(systemName: "xmark").opacity(0.6) }
+                    .buttonStyle(.plain)
+                    .help("Maddeyi sil")
+            }
+        }
+        .frame(height: p.yaziBoyu + 6)
+    }
+
+    private func yeniyiEkle() {
+        depo.maddeEkle(id, yeni)
+        yeni = ""
+    }
+
+    private static func gunAdi() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "tr_TR")
+        f.dateFormat = "d MMMM EEEE"
+        return f.string(from: Date())
     }
 
     private func raptiye(_ p: Parca) -> some View {
@@ -111,12 +202,51 @@ struct ParcaGorunumu: View {
             .onEnded { _ in bas = nil }
     }
 
-    private func boyutKolu(_ p: Parca) -> some View {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
+    private func kolVar(_ p: Parca) -> Bool { (durum.ustunde == id || donus != nil) && !p.kilitli }
+
+    private func kol(_ s: String) -> some View {
+        Image(systemName: s)
             .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
             .frame(width: 22, height: 22)
             .background(Circle().fill(Color(red: 0.66, green: 0.42, blue: 1.00)))
             .contentShape(Circle())
+    }
+
+    /// Tutup çevirince parça ortasından döner. Düz ve dik duruşlara yaklaşınca kendisi oturur.
+    private func dondurmeKolu(_ p: Parca) -> some View {
+        kol("arrow.triangle.2.circlepath")
+            .offset(x: 6, y: -6)
+            .help("Çevirmek için sürükle, düzeltmek için çift tıkla")
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { _ in
+                        let f = NSEvent.mouseLocation
+                        let ux = Double(f.x) - p.x - p.en / 2
+                        let uy = Double(f.y) - p.y - p.boy / 2
+                        let simdi: Double = atan2(uy, ux) * 180 / .pi
+                        let b = donus ?? (simdi, p.aci)
+                        if donus == nil { donus = b }
+                        // Ekranda y yukarı büyür, bu yüzden saat yönü eksidir.
+                        let ham: Double = b.aci - (simdi - b.fare)
+                        var a = ham.remainder(dividingBy: 360)
+                        let dik = (a / 90).rounded() * 90
+                        if abs(a - dik) < 3 { a = dik }
+                        depo.degistir(id) { $0.aci = a }
+                        durum.pencereAyarla?(id)
+                    }
+                    .onEnded { _ in donus = nil }
+            )
+            .simultaneousGesture(TapGesture(count: 2).onEnded { dondur { _ in 0 } })
+    }
+
+    private func dondur(_ f: (Double) -> Double) {
+        guard let p = depo.al(id) else { return }
+        let a = f(p.aci).remainder(dividingBy: 360)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { depo.degistir(id) { $0.aci = a } }
+    }
+
+    private func boyutKolu(_ p: Parca) -> some View {
+        kol("arrow.up.left.and.arrow.down.right")
             .offset(x: 6, y: 6)
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
@@ -124,13 +254,23 @@ struct ParcaGorunumu: View {
                         let f = NSEvent.mouseLocation
                         let b = bas ?? (f, p)
                         if bas == nil { bas = b }
+                        // Farenin yolu parçanın kendi eksenlerine çevrilir, çapraz dururken de doğru büyür.
+                        let r = (durum.duzenlenen == id ? 0 : b.p.aci) * .pi / 180
+                        let dx = Double(f.x - b.fare.x), dy = Double(b.fare.y - f.y)
+                        let ck = cos(r), sk = sin(r)
+                        let en = min(1200, max(90, b.p.en + dx * ck + dy * sk))
+                        // Fotoğraf oranını korur, not serbestçe büyür.
+                        let serbest = min(1000, max(80, b.p.boy - dx * sk + dy * ck))
+                        let boy = b.p.foto != nil ? en * b.p.boy / b.p.en : serbest
+                        // Karşı köşe yerinde kalsın diye merkez yarı yarıya kayar.
+                        let ke = (en - b.p.en) / 2, kb = (boy - b.p.boy) / 2
+                        let mx = b.p.x + b.p.en / 2 + ke * ck - kb * sk
+                        let my = b.p.y + b.p.boy / 2 - (ke * sk + kb * ck)
                         depo.degistir(id) {
-                            let en = min(1200, max(90, b.p.en + f.x - b.fare.x))
-                            // Fotoğraf oranını korur, not serbestçe büyür.
-                            let boy = b.p.foto != nil ? en * b.p.boy / b.p.en : min(1000, max(80, b.p.boy - (f.y - b.fare.y)))
                             $0.en = en
                             $0.boy = boy
-                            $0.y = b.p.y + b.p.boy - boy
+                            $0.x = mx - en / 2
+                            $0.y = my - boy / 2
                         }
                         durum.pencereAyarla?(id)
                     }
@@ -151,17 +291,18 @@ struct ParcaGorunumu: View {
         } else {
             Toggle("Beyaz çerçeve", isOn: bag(\.cerceve))
         }
-        Picker("Duruş", selection: bag(\.aci)) {
-            Text("Düz").tag(0.0)
-            Text("Hafif sola").tag(-2.5)
-            Text("Hafif sağa").tag(2.5)
-            Text("Çok sola").tag(-6.0)
-            Text("Çok sağa").tag(6.0)
+        Menu("Döndür") {
+            Button("Düzelt") { dondur { _ in 0 } }
+            Button("Biraz sola") { dondur { $0 - 5 } }
+            Button("Biraz sağa") { dondur { $0 + 5 } }
+            Button("Sola 90°") { dondur { $0 - 90 } }
+            Button("Sağa 90°") { dondur { $0 + 90 } }
         }
         Toggle("Yerine kilitle", isOn: bag(\.kilitli))
         Divider()
         Button("Yeni not (⌃⌘N)") { durum.notEkle?() }
         Button("Fotoğraf as (⌃⌘P)") { durum.fotoEkle?() }
+        Button("Günün planı (⌃⌘L)") { durum.planEkle?() }
         Button("Raptiye ayarları") { durum.panelAc?() }
         Divider()
         Button("Duvardan kaldır", role: .destructive) { depo.sil(id) }
@@ -189,6 +330,8 @@ struct AnaPanel: View {
                 Button { durum.fotoEkle?() } label: { Label("Fotoğraf as", systemImage: "photo.badge.plus").frame(maxWidth: .infinity) }
             }
             .controlSize(.large)
+            Button { durum.planEkle?() } label: { Label("Günün planı", systemImage: "checklist").frame(maxWidth: .infinity) }
+                .controlSize(.large)
 
             Text(hedef ? "Bırak, asayım" : "Fotoğrafları buraya da sürükleyebilirsin")
                 .foregroundStyle(.secondary)
@@ -203,7 +346,7 @@ struct AnaPanel: View {
             Toggle("Mac açılınca başlat", isOn: $giris).onChange(of: giris) { _, g in Giris.acik = g }
             Toggle("Otomatik güncelle (sürüm \(Guncelleyici.surum))", isOn: $oto).onChange(of: oto) { _, y in Guncelleyici.acikMi = y }
 
-            Text("Yeni not: ⌃⌘N, fotoğraf: ⌃⌘P. Asılı bir şeye sağ tıklayınca rengi, duruşu ve boyu değişir.")
+            Text("Yeni not: ⌃⌘N, fotoğraf: ⌃⌘P, plan: ⌃⌘L. Üstüne gelince çıkan sağ üstteki kolla döndür, sağ alttakiyle boyutlandır. Diğer seçenekler sağ tıkta.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
             HStack {

@@ -2,7 +2,7 @@ import AppKit
 import CryptoKit
 
 enum Tur: String, Codable, CaseIterable {
-    case metin, link, renk, resim, dosya
+    case metin, link, renk, resim, dosya, kelime
 }
 
 struct Kayit: Codable, Identifiable, Equatable {
@@ -15,15 +15,19 @@ struct Kayit: Codable, Identifiable, Equatable {
     var uygulama: String?
     var tarih = Date()
     var sabit = false
+    /// Kelimenin geçtiği cümle. Anlamı `ad` alanındadır.
+    var cumle: String?
 }
 
 enum Suzgec: String, CaseIterable {
-    case hepsi = "Hepsi", sabit = "Sabit", metin = "Metin", link = "Link", resim = "Görsel", dosya = "Dosya"
+    case hepsi = "Hepsi", sabit = "Sabit", metin = "Metin", link = "Link", resim = "Görsel", dosya = "Dosya", kelime = "Kelime"
 
     func uyar(_ k: Kayit) -> Bool {
         switch self {
-        case .hepsi: return true
-        case .sabit: return k.sabit
+        // Kelimeler kendi sekmesinde durur, kopyalananların arasına karışmaz.
+        case .hepsi: return k.tur != .kelime
+        case .sabit: return k.sabit && k.tur != .kelime
+        case .kelime: return k.tur == .kelime
         case .metin: return k.tur == .metin || k.tur == .renk
         case .link: return k.tur == .link
         case .resim: return k.tur == .resim
@@ -142,6 +146,7 @@ final class Depo: ObservableObject {
             k.id = e.id
             k.ad = e.ad
             k.sabit = e.sabit
+            k.cumle = y.cumle ?? e.cumle
         }
         kayitlar.insert(k, at: 0)
         buda()
@@ -154,7 +159,7 @@ final class Depo: ObservableObject {
     }
 
     func sabitle(_ id: UUID) {
-        guard let i = kayitlar.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = kayitlar.firstIndex(where: { $0.id == id }), kayitlar[i].tur != .kelime else { return }
         kayitlar[i].sabit.toggle()
         kaydet()
     }
@@ -163,6 +168,37 @@ final class Depo: ObservableObject {
         guard let i = kayitlar.firstIndex(where: { $0.id == id }) else { return }
         kayitlar[i].ad = ad.isEmpty ? nil : ad
         kaydet()
+    }
+
+    // MARK: Kelime ve ekran yazısı
+
+    /// Kelimeyi deftere yazar, kimliğini döner.
+    func kelimeEkle(_ s: String, cumle: String?) -> UUID? {
+        ekle(Kayit(tur: .kelime, metin: s, sabit: true, cumle: cumle))
+        return kayitlar.first?.id
+    }
+
+    func al(_ id: UUID) -> Kayit? { kayitlar.first { $0.id == id } }
+
+    /// Kendi yazdıklarımız geçmişe ikinci kez düşmesin.
+    func panoyuGoz() { sayi = NSPasteboard.general.changeCount }
+
+    func metinKoy(_ s: String) {
+        let p = NSPasteboard.general
+        p.clearContents()
+        p.setString(s, forType: .string)
+        sayi = p.changeCount
+        ekle(Kayit(tur: Self.turBul(s), metin: s))
+    }
+
+    /// Adacık kelimeleri buradan okuyup sorar.
+    private func kelimeleriYaz() {
+        let l = kayitlar.filter { $0.tur == .kelime && !($0.ad ?? "").isEmpty }
+            .map { ["k": $0.metin, "t": $0.ad ?? "", "c": $0.cumle ?? ""] }
+        let y = Self.klasor.appendingPathComponent("kelimeler.json")
+        guard let d = try? JSONEncoder().encode(l) else { return }
+        try? d.write(to: y, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: y.path)
     }
 
     func temizle() {
@@ -192,6 +228,7 @@ final class Depo: ObservableObject {
         guard let d = try? JSONEncoder().encode(kayitlar) else { return }
         try? d.write(to: Self.dosya, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.dosya.path)
+        kelimeleriYaz()
         // Artık kullanılmayan görselleri sil.
         let kalan = Set(kayitlar.compactMap(\.resim))
         for f in (try? FileManager.default.contentsOfDirectory(atPath: Self.klasor.path)) ?? [] where f.hasSuffix(".png") && !kalan.contains(f) {

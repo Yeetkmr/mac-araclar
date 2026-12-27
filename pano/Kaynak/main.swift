@@ -61,6 +61,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let durum = PanoDurumu()
     private var panel: PanoPaneli!
     private var kisayolRef: EventHotKeyRef?
+    private var ekKisayollar: [EventHotKeyRef?] = [nil, nil]
+    private var yakalama: Yakalama?
     private var izleyici: Any?
     private var guncelleyici: Guncelleyici?
 
@@ -91,11 +93,23 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         var tur = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { Uygulama.ortak?.acKapa() } }
+        InstallEventHandler(GetApplicationEventTarget(), { _, olay, _ in
+            var k = EventHotKeyID()
+            GetEventParameter(olay, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                              MemoryLayout<EventHotKeyID>.size, nil, &k)
+            let no = k.id
+            DispatchQueue.main.async { MainActor.assumeIsolated { Uygulama.ortak?.kisayol(no) } }
             return noErr
         }, 1, &tur, nil, nil)
         kisayolKur()
+        for (i, t) in [kVK_ANSI_K, kVK_ANSI_T].enumerated() {
+            let kimlik = EventHotKeyID(signature: OSType(0x50414E4F), id: UInt32(i + 2))
+            RegisterEventHotKey(UInt32(t), UInt32(controlKey | cmdKey), kimlik, GetApplicationEventTarget(), 0, &ekKisayollar[i])
+        }
+        let y = Yakalama(depo: depo)
+        yakalama = y
+        durum.ceviriHazirla = { [weak self] in self?.kapat(); self?.yakalama?.ceviriPenceresi() }
+        durum.ekranOku = { [weak self] in self?.kapat(); self?.yakalama?.ekranOku() }
         depo.basla()
 
         let g = Guncelleyici(klasor: "pano") { [weak self] in !(self?.panel.isVisible ?? true) }
@@ -119,6 +133,14 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     // MARK: Aç, kapat
+
+    fileprivate func kisayol(_ no: UInt32) {
+        switch no {
+        case 2: yakalama?.kelime()
+        case 3: yakalama?.ekranOku()
+        default: acKapa()
+        }
+    }
 
     func acKapa() { if panel.isVisible { kapat() } else { ac() } }
 

@@ -53,7 +53,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var anaPencere: NSWindow?
     private var gizli = false
     private var bagli = Set<AnyCancellable>()
-    private var kisayollar: [EventHotKeyRef?] = [nil, nil]
+    private var kisayollar: [EventHotKeyRef?] = [nil, nil, nil]
     private var izleyici: Any?
     private var guncelleyici: Guncelleyici?
 
@@ -64,6 +64,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Self.ortak = self
         durum.notEkle = { [weak self] in self?.notEkle() }
         durum.fotoEkle = { [weak self] in self?.fotoSec() }
+        durum.planEkle = { [weak self] in self?.planEkle() }
         durum.panelAc = { [weak self] in self?.anaPencereyiAc() }
         durum.pencereAyarla = { [weak self] id in self?.yerlestir(id) }
 
@@ -76,6 +77,10 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return self.tus(o) ? nil : o
         }
         kisayolKur()
+        // Gece yarısı, Mac uykudaysa uyanınca gelir.
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.depo.planYenile() }
+        }
 
         let g = Guncelleyici(klasor: "raptiye") { [weak self] in self?.durum.duzenlenen == nil && self?.anaPencere == nil }
         g.basla()
@@ -159,6 +164,15 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// Tek plan kartı olur, varsa o açılır.
+    private func planEkle() {
+        let id = depo.parcalar.first { $0.plan != nil }?.id
+            ?? depo.ekle(Parca(en: 270, boy: 230, plan: [], planGunu: Parca.gun()))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            MainActor.assumeIsolated { self?.durum.duzenlenen = id }
+        }
+    }
+
     private func fotoSec() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.image]
@@ -181,7 +195,14 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
             w.level = k == id ? .floating : Self.duvarKati
             w.becomesKeyOnlyIfNeeded = k != id
         }
-        if let id, let w = paneller[id] { w.makeKeyAndOrderFront(nil) }
+        if let id, let w = paneller[id] {
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            // Son yazılan madde eklendikten sonra boş kalanları temizler.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                MainActor.assumeIsolated { if self?.durum.duzenlenen == nil { self?.depo.boslariAt() } }
+            }
+        }
     }
 
     func windowDidResignKey(_ n: Notification) {
@@ -213,11 +234,17 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
                               MemoryLayout<EventHotKeyID>.size, nil, &k)
             let no = k.id
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { if no == 1 { Uygulama.ortak?.notEkle() } else { Uygulama.ortak?.fotoSec() } }
+                MainActor.assumeIsolated { 
+                    switch no {
+                    case 1: Uygulama.ortak?.notEkle()
+                    case 2: Uygulama.ortak?.fotoSec()
+                    default: Uygulama.ortak?.planEkle()
+                    }
+                }
             }
             return noErr
         }, 1, &tur, nil, nil)
-        for (i, t) in [kVK_ANSI_N, kVK_ANSI_P].enumerated() {
+        for (i, t) in [kVK_ANSI_N, kVK_ANSI_P, kVK_ANSI_L].enumerated() {
             let kimlik = EventHotKeyID(signature: OSType(0x52415054), id: UInt32(i + 1))
             RegisterEventHotKey(UInt32(t), UInt32(controlKey | cmdKey), kimlik, GetApplicationEventTarget(), 0, &kisayollar[i])
         }

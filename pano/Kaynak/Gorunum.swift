@@ -3,9 +3,10 @@ import SwiftUI
 
 enum Renkler {
     static let zemin = Color.black
-    static let vurgu = Color(red: 0.66, green: 0.42, blue: 1.00)
-    static let baslik = Color(red: 0.88, green: 0.79, blue: 1.00)
-    static let yazi = Color(red: 0.60, green: 0.46, blue: 0.78)
+    static let vurgu = Color.white
+    static let baslik = Color.white
+    static let yazi = Color(white: 0.62)
+    static let link = Color(red: 0.35, green: 0.66, blue: 1.00)
 }
 
 @MainActor
@@ -21,6 +22,8 @@ final class PanoDurumu: ObservableObject {
     }
     var kisayolDegisti: (() -> Void)?
     var yapistir: ((Kayit) -> Void)?
+    var ceviriHazirla: (() -> Void)?
+    var ekranOku: (() -> Void)?
 
     init() { kisayol = Kisayol(rawValue: UserDefaults.standard.string(forKey: "kisayol") ?? "") ?? .cmdShiftV }
 
@@ -30,7 +33,7 @@ final class PanoDurumu: ObservableObject {
         let kelimeler = Self.sade(ara).split(separator: " ").map(String.init)
         guard !kelimeler.isEmpty else { return s }
         return s.filter { k in
-            let m = Self.sade((k.ad ?? "") + " " + String(k.metin.prefix(5000)))
+            let m = Self.sade((k.ad ?? "") + " " + String(k.metin.prefix(5000)) + " " + (k.cumle ?? ""))
             return kelimeler.allSatisfy { m.contains($0) }
         }
     }
@@ -54,7 +57,7 @@ struct PanoGorunumu: View {
             suzgecler
             Rectangle().fill(Renkler.vurgu.opacity(0.2)).frame(height: 1)
             if l.isEmpty {
-                Text(depo.kayitlar.isEmpty ? "Bir şey kopyala, burada belirsin." : "Eşleşen bir şey yok.")
+                Text(bosYazi)
                     .foregroundStyle(Renkler.yazi).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HStack(spacing: 0) {
@@ -71,9 +74,14 @@ struct PanoGorunumu: View {
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Renkler.vurgu.opacity(0.35)))
         .environment(\.colorScheme, .dark)
-        .tint(Renkler.vurgu)
+        .tint(Renkler.link)
         .onChange(of: durum.acilis) { _, _ in odak = true }
         .onAppear { odak = true }
+    }
+
+    private var bosYazi: String {
+        if durum.suzgec == .kelime && durum.ara.isEmpty { return "Herhangi bir yerde bir kelime seçip ⌃⌘K'ye bas." }
+        return depo.kayitlar.isEmpty ? "Bir şey kopyala, burada belirsin." : "Eşleşen bir şey yok."
     }
 
     private var ust: some View {
@@ -86,6 +94,9 @@ struct PanoGorunumu: View {
                 Toggle("Kaydı duraklat", isOn: $depo.duraklatildi)
                 Toggle("Mac açılınca başlat", isOn: Binding(get: { Giris.acik }, set: { Giris.acik = $0; durum.objectWillChange.send() }))
                 Toggle("Otomatik güncelle", isOn: $oto)
+                Divider()
+                Button("Kelime çevirisini hazırla") { durum.ceviriHazirla?() }
+                Button("Ekrandan yazı kopyala (⌃⌘T)") { durum.ekranOku?() }
                 Divider()
                 Button("Geçmişi temizle (sabitler kalır)") { depo.temizle() }
                 Button("Pano'dan çık") { NSApp.terminate(nil) }
@@ -166,16 +177,21 @@ struct Satir: View {
         HStack(spacing: 10) {
             simge.frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text(k.ad ?? ozet).lineLimit(1).foregroundStyle(secili ? .white : Renkler.baslik)
-                Text(k.ad != nil ? ozet : Self.zaman(k.tarih)).font(.system(size: 10)).lineLimit(1).foregroundStyle(Renkler.yazi)
+                Text(k.tur == .kelime ? k.metin : k.ad ?? ozet).lineLimit(1).foregroundStyle(k.tur == .link ? Renkler.link : Renkler.baslik)
+                Text(altYazi).font(.system(size: 10)).lineLimit(1).foregroundStyle(Renkler.yazi)
             }
             Spacer(minLength: 4)
-            if k.sabit { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Renkler.vurgu) }
+            if k.sabit && k.tur != .kelime { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Renkler.vurgu) }
             if sira < 9 { Text("⌘\(sira + 1)").font(.system(size: 10).monospacedDigit()).foregroundStyle(Renkler.yazi) }
         }
         .padding(.horizontal, 10).frame(height: 42)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Renkler.vurgu.opacity(secili ? 0.32 : 0)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Renkler.vurgu.opacity(secili ? 0.17 : 0)))
         .contentShape(Rectangle())
+    }
+
+    private var altYazi: String {
+        if k.tur == .kelime { return k.ad ?? "Türkçesi yok, sağda yazabilirsin" }
+        return k.ad != nil ? ozet : Self.zaman(k.tarih)
     }
 
     private var ozet: String {
@@ -199,7 +215,7 @@ struct Satir: View {
             if let i = Kucuk.simge(k.uygulama) {
                 Image(nsImage: i).resizable()
             } else {
-                Image(systemName: k.tur == .link ? "link" : k.tur == .dosya ? "doc.fill" : "text.alignleft").foregroundStyle(Renkler.vurgu)
+                Image(systemName: k.tur == .kelime ? "character.book.closed.fill" : k.tur == .link ? "link" : k.tur == .dosya ? "doc.fill" : "text.alignleft").foregroundStyle(Renkler.vurgu)
             }
         }
     }
@@ -261,7 +277,7 @@ struct Onizleme: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if k.sabit {
-                TextField("Bu kayda bir ad ver", text: $ad)
+                TextField(k.tur == .kelime ? "Türkçesini yaz" : "Bu kayda bir ad ver", text: $ad)
                     .textFieldStyle(.plain).font(.system(size: 14, weight: .semibold)).foregroundStyle(Renkler.baslik)
                     .focused($adOdak)
                     .onSubmit { depo.adlandir(k.id, ad); durum.acilis += 1 }
@@ -281,11 +297,18 @@ struct Onizleme: View {
         switch k.tur {
         case .resim:
             if let r = Kucuk.al(k.resim) { Image(nsImage: r).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 10)) }
+        case .kelime:
+            VStack(alignment: .leading, spacing: 12) {
+                Text(k.metin).font(.system(size: 26, weight: .bold)).foregroundStyle(Renkler.vurgu)
+                if let c = k.cumle { Text(c).font(.system(size: 14)).foregroundStyle(Renkler.baslik) }
+            }
+            .textSelection(.enabled)
         case .renk:
             RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: Self.renk(k.metin) ?? .gray)).frame(height: 150)
         default:
             ScrollView {
-                Text(k.metin.prefix(20_000)).textSelection(.enabled).foregroundStyle(Renkler.baslik)
+                Text(k.metin.prefix(20_000)).textSelection(.enabled)
+                    .foregroundStyle(k.tur == .link ? Renkler.link : Renkler.baslik)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

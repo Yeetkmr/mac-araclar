@@ -13,6 +13,17 @@ final class Durum: ObservableObject {
     @Published var surukleniyor = false
     /// Sürüklenen dosya tam rafın üstünde.
     @Published var hedef = false
+    /// Sayaç çalışıyor ya da duraklatılmış.
+    @Published var sayacVar = false
+    @Published var kelimeVar = false
+    /// Kısa süreliğine görünen ses, şarj ve hatırlatma bilgisi.
+    @Published var bilgi: Bilgi?
+    /// Süre bitince kenarların parlaması.
+    @Published var parla = false
+    /// Gol olunca skor bir süre büyür.
+    @Published var golBuyuk = false
+    @Published var sayacAcik: Bool { didSet { UserDefaults.standard.set(sayacAcik, forKey: "sayac") } }
+    @Published var sistemAcik: Bool { didSet { UserDefaults.standard.set(sistemAcik, forKey: "sistem") } }
     /// Soldaki skor bölümünün eni. Maç yokken sıfır.
     @Published var skorEn: CGFloat = 0
     @Published var skorAcik: Bool { didSet { UserDefaults.standard.set(skorAcik, forKey: "skor") } }
@@ -34,6 +45,8 @@ final class Durum: ObservableObject {
         cam = u.bool(forKey: "cam")
         skorAcik = u.object(forKey: "skor") as? Bool ?? true
         rafAcik = u.object(forKey: "raf") as? Bool ?? true
+        sayacAcik = u.object(forKey: "sayac") as? Bool ?? true
+        sistemAcik = u.object(forKey: "sistem") as? Bool ?? true
         for o in Oge.allCases {
             if let c = NSColor.onaltilik(u.string(forKey: "renk." + o.rawValue) ?? "") { secilen[o] = c }
         }
@@ -53,23 +66,29 @@ final class Durum: ObservableObject {
         if kaynak == .sabit { degisti?() } else { kaynak = .sabit }
     }
 
-    static let pencere = CGSize(width: 640, height: 330)
+    static let pencere = CGSize(width: 700, height: 430)
     static let acikEn: CGFloat = 350
     static let kapaliEn: CGFloat = 210
     var rafGorunur: Bool { rafDolu || surukleniyor }
-    /// Rafın adacığın üstünden uzaklığı.
-    var rafUst: CGFloat { barBoyu + (muzikVar ? 118 : 4) }
-    var acikBoy: CGFloat { rafGorunur ? rafUst + 90 : barBoyu + 122 }
+    /// Açık adacıkta satırlar alt alta dizilir: müzik, sayaç, kelime, raf.
+    var sayacUst: CGFloat { barBoyu + (muzikVar ? 118 : 4) }
+    var kelimeUst: CGFloat { sayacUst + (sayacAcik ? 56 : 0) }
+    var rafUst: CGFloat { kelimeUst + (kelimeVar ? 66 : 0) }
+    var acikBoy: CGFloat { rafUst + (rafGorunur ? 90 : 4) }
+    /// Küçük hâlde ortadaki bölümün eni.
+    var ortaEn: CGFloat { bilgi == nil ? Self.kapaliEn : 270 }
+    /// Golde skorun altta bıraktığı fazladan boy.
+    var skorBoy: CGFloat { barBoyu + (golBuyuk ? 10 : 0) }
     var boyut: CGSize {
         if !gorunur { return CGSize(width: 130, height: 0) }
         if acik { return CGSize(width: Self.acikEn, height: acikBoy) }
-        return CGSize(width: (ortaVar ? Self.kapaliEn : 0) + skorEn, height: barBoyu)
+        return CGSize(width: (ortaVar ? ortaEn : 0) + skorEn, height: skorBoy)
     }
-    var ortaVar: Bool { muzikVar || rafGorunur }
+    var ortaVar: Bool { muzikVar || rafGorunur || sayacVar || kelimeVar || bilgi != nil }
     /// Skor yalnızca sola ekler: ortadaki bölüm yerinden oynamasın diye şekil bu kadar sola kayar.
     var kayma: CGFloat {
         if acik || !gorunur { return 0 }
-        return ortaVar ? -skorEn / 2 : -(Self.kapaliEn + skorEn) / 2
+        return ortaVar ? -skorEn / 2 : -(ortaEn + skorEn) / 2
     }
 
     // Yaylar yarıda kesilince kaldığı hızdan devam eder, bu yüzden hızlı girip çıkınca sıçramaz.
@@ -211,6 +230,8 @@ struct Adacik: View {
     @ObservedObject var durum: Durum
     @ObservedObject var raf: Raf
     let skor: Skor
+    let sayac: Sayac
+    @ObservedObject var kelime: KelimeSor
 
     var body: some View {
         let b = durum.boyut
@@ -221,8 +242,8 @@ struct Adacik: View {
             zemin.frame(width: b.width, height: b.height).clipShape(sekil).offset(x: durum.kayma)
             if durum.skorEn > 0 {
                 SkorGorunumu(skor: skor, durum: durum)
-                    .frame(width: durum.skorEn, height: durum.barBoyu)
-                    .offset(x: -(Durum.kapaliEn + durum.skorEn) / 2)
+                    .frame(width: durum.skorEn, height: durum.skorBoy)
+                    .offset(x: -(durum.ortaEn + durum.skorEn) / 2)
                     .opacity(durum.acik ? 0 : 1)
                     .animation(durum.acik ? .easeOut(duration: 0.08) : .easeOut(duration: 0.18).delay(0.10), value: durum.acik)
                     .transition(.opacity)
@@ -230,9 +251,13 @@ struct Adacik: View {
             ZStack(alignment: .topLeading) {
                 if durum.muzikVar, let p = calan.parca {
                     icerik(p).transition(.opacity)
+                } else if durum.sayacVar {
+                    ozet { SayacOzeti(sayac: sayac, durum: durum) }.transition(.opacity)
                 } else if durum.rafDolu {
                     rafOzeti.transition(.opacity)
                 }
+                kapaliBilgi
+                satirlar
                 if durum.rafGorunur {
                     RafGorunumu(raf: raf, durum: durum)
                         .frame(width: 322, height: 78)
@@ -243,6 +268,9 @@ struct Adacik: View {
                 }
             }
             .frame(width: Durum.acikEn, height: Durum.pencere.height, alignment: .topLeading)
+            KenarHalkasi(sayac: sayac, durum: durum, kose: kose)
+                .frame(width: b.width, height: b.height)
+                .offset(x: durum.kayma)
         }
         .frame(width: Durum.pencere.width, height: Durum.pencere.height, alignment: .top)
         .mask(alignment: .top) { sekil.frame(width: b.width, height: b.height).offset(x: durum.kayma) }
@@ -251,6 +279,53 @@ struct Adacik: View {
         // Düğme, çubuk ve dosyalar kendi tıklamasını alır. Buraya yalnızca boşluğa yapılan tıklama ulaşır.
         .onTapGesture { durum.kapat?() }
         .environment(\.colorScheme, .dark)
+    }
+
+    /// Küçük adacıkta müziğin önüne geçen kısa bilgi ya da sorulan kelime.
+    @ViewBuilder private var kapaliBilgi: some View {
+        if durum.bilgi != nil || kelime.soru != nil {
+            ZStack {
+                Color(nsColor: durum.palet[.zemin])
+                if let b = durum.bilgi {
+                    BilgiGorunumu(b: b, durum: durum)
+                } else if let s = kelime.soru {
+                    BilgiGorunumu(b: Bilgi(simge: "character.book.closed.fill", yazi: s.kelime, oran: nil), durum: durum)
+                }
+            }
+            .frame(width: durum.ortaEn, height: durum.barBoyu)
+            .offset(x: (Durum.acikEn - durum.ortaEn) / 2)
+            .opacity(durum.acik ? 0 : 1)
+            .animation(durum.acik ? .easeOut(duration: 0.08) : .easeOut(duration: 0.18).delay(0.10), value: durum.acik)
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder private var satirlar: some View {
+        let ara = durum.muzikVar ? 0.13 : 0.04
+        if durum.sayacAcik {
+            SayacSatiri(sayac: sayac, durum: durum)
+                .frame(width: 322, height: 48)
+                .modifier(Belirme(acik: durum.acik, gecikme: ara))
+                .offset(x: 14, y: durum.sayacUst)
+                .allowsHitTesting(durum.acik)
+        }
+        if durum.kelimeVar {
+            KelimeSatiri(kelime: kelime, durum: durum)
+                .frame(width: 322, height: 58)
+                .modifier(Belirme(acik: durum.acik, gecikme: ara + 0.03))
+                .offset(x: 14, y: durum.kelimeUst)
+                .allowsHitTesting(durum.acik)
+                .transition(.opacity)
+        }
+    }
+
+    private func ozet<V: View>(@ViewBuilder _ v: () -> V) -> some View {
+        v()
+            .frame(width: Durum.kapaliEn, height: durum.barBoyu)
+            .offset(x: (Durum.acikEn - Durum.kapaliEn) / 2)
+            .opacity(durum.acik ? 0 : 1)
+            .animation(durum.acik ? .easeOut(duration: 0.08) : .easeOut(duration: 0.18).delay(0.10), value: durum.acik)
     }
 
     @ViewBuilder private var zemin: some View {

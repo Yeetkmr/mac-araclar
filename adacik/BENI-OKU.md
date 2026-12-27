@@ -11,6 +11,8 @@ Terminal'de: `bash kur.sh` (bu klasörün içinden)
 - İki parmakla sola kaydır: sonraki şarkı. Sağa kaydır: önceki.
 - Dosyayı ekranın üst ortasına sürükle: raf açılır, bırak. Oradan istediğin yere sürükle. × yalnızca raftan çıkarır.
 - Arsenal ya da Fenerbahçe oynarken skor solda belirir. Ayarlardaki Dene düğmesi örnek gösterir.
+- ⌃⌘A: çalışma sayacını başlatır, yeniden basınca duraklatır. Kenardaki halka süreyi gösterir.
+- Pano'da biriken kelimeleri ara ara sorar. Çalışma sürerken sormaz.
 - Kapağa tıkla: çalan uygulama açılır.
 - Açılan bölümde sağ üstteki dişli ya da sağ tık: Renkler penceresi, açılışta başlatma, çıkış.
 - Müzik yokken ayarlar için: Spotlight'ta Adacık yazıp yeniden aç.

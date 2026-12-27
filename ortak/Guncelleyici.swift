@@ -59,6 +59,13 @@ final class Guncelleyici {
             // Başarılıysa kurulum bu uygulamayı kapatıp yenisini açar, yani buradan sonrası yalnızca hatada çalışır.
             if await calistir("/bin/bash", [betik]) != 0 {
                 UserDefaults.standard.set(yeni, forKey: "kurulamayanSurum")
+                // Neden kurulamadığı sonradan bulunabilsin.
+                let f = FileManager.default
+                let g = f.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/mac-araclar", isDirectory: true)
+                try? f.createDirectory(at: g, withIntermediateDirectories: true)
+                let hedef = g.appendingPathComponent(klasor + ".txt")
+                try? f.removeItem(at: hedef)
+                try? f.copyItem(at: yer.appendingPathComponent("mac-araclar-main/\(klasor)/kurulum-kaydi.txt"), to: hedef)
             }
         } catch {}
     }

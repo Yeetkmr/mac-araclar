@@ -193,13 +193,13 @@ struct RafGorunumu: View {
             .animation(.spring(response: 0.25, dampingFraction: 0.65), value: durum.hedef)
             .animation(.easeOut(duration: 0.15), value: durum.surukleniyor)
 
-            if !raf.dosyalar.isEmpty || !durum.muzikVar {
+            if !raf.dosyalar.isEmpty || (!durum.muzikVar && !durum.sayacAcik) {
                 VStack(spacing: 0) {
                     if !raf.dosyalar.isEmpty {
                         dugme("dot.radiowaves.left.and.right", "AirDrop ile gönder") { raf.airdrop() }
                         dugme("xmark.bin.fill", "Rafı boşalt") { raf.bosalt() }
                     }
-                    if !durum.muzikVar { dugme("gearshape.fill", "Ayarlar") { durum.ayarAc?() } }
+                    if !durum.muzikVar && !durum.sayacAcik { dugme("gearshape.fill", "Ayarlar") { durum.ayarAc?() } }
                 }
                 .frame(width: 30)
             }
