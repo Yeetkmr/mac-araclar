@@ -177,7 +177,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let p = NSOpenPanel()
         p.allowedContentTypes = [.image]
         p.allowsMultipleSelection = true
-        p.prompt = "As"
+        p.prompt = "Pin"
         NSApp.activate(ignoringOtherApps: true)
         p.begin { [weak self] c in
             MainActor.assumeIsolated {

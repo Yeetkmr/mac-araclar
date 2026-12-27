@@ -126,7 +126,7 @@ final class Calan: ObservableObject {
             try p.run()
             surec = p
         } catch {
-            hata = "Şarkı bilgisi okunamadı"
+            hata = "Couldn't read the song info"
         }
     }
 
@@ -136,7 +136,7 @@ final class Calan: ObservableObject {
         guncelle()
         ardArdaHata = Date().timeIntervalSince(basladi) > 30 ? 0 : ardArdaHata + 1
         if ardArdaHata >= 4 {
-            hata = "Bu macOS sürümü şarkı bilgisini vermiyor"
+            hata = "This macOS version doesn't share song info"
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in

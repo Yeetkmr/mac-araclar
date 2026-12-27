@@ -20,7 +20,7 @@ struct Kayit: Codable, Identifiable, Equatable {
 }
 
 enum Suzgec: String, CaseIterable {
-    case hepsi = "Hepsi", sabit = "Sabit", metin = "Metin", link = "Link", resim = "Görsel", dosya = "Dosya", kelime = "Kelime"
+    case hepsi = "All", sabit = "Pinned", metin = "Text", link = "Link", resim = "Image", dosya = "File", kelime = "Words"
 
     func uyar(_ k: Kayit) -> Bool {
         switch self {

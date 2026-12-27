@@ -74,7 +74,7 @@ struct ParcaGorunumu: View {
                         .padding(EdgeInsets(top: 20, leading: 9, bottom: 10, trailing: 9))
                         .onAppear { odak = true }
                 } else {
-                    Text(p.metin.isEmpty ? "Yazmak için çift tıkla" : p.metin)
+                    Text(p.metin.isEmpty ? "Double-click to write" : p.metin)
                         .opacity(p.metin.isEmpty ? 0.5 : 1)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .padding(EdgeInsets(top: 20, leading: 14, bottom: 10, trailing: 14))
@@ -108,13 +108,13 @@ struct ParcaGorunumu: View {
                 .allowsHitTesting(false)
                 ForEach(maddeler) { m in maddeSatiri(p, m, yaziliyor) }
                 if yaziliyor {
-                    TextField("Yeni madde yaz, ↩ ile ekle", text: $yeni)
+                    TextField("New item, press ↩ to add", text: $yeni)
                         .textFieldStyle(.plain)
                         .focused($odak)
                         .onSubmit { yeniyiEkle(); odak = true }
                         .onAppear { odak = true }
                 } else if maddeler.isEmpty {
-                    Text("Madde eklemek için çift tıkla").opacity(0.5).allowsHitTesting(false)
+                    Text("Double-click to add items").opacity(0.5).allowsHitTesting(false)
                 }
             }
             .padding(EdgeInsets(top: 20, leading: 14, bottom: 10, trailing: 14))
@@ -142,7 +142,7 @@ struct ParcaGorunumu: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(m.bitti ? "\(m.metin), bitti" : m.metin)
+            .accessibilityLabel(m.bitti ? "\(m.metin), done" : m.metin)
             if yaziliyor {
                 TextField("", text: Binding(
                     get: { depo.al(id)?.plan?.first { $0.id == m.id }?.metin ?? "" },
@@ -152,10 +152,10 @@ struct ParcaGorunumu: View {
                     Image(systemName: "repeat").opacity(m.herGun ? 1 : 0.3)
                 }
                 .buttonStyle(.plain)
-                .help("Her gün tekrar et")
+                .help("Repeat every day")
                 Button { depo.maddeSil(id, m.id) } label: { Image(systemName: "xmark").opacity(0.6) }
                     .buttonStyle(.plain)
-                    .help("Maddeyi sil")
+                    .help("Delete item")
             }
         }
         .frame(height: p.yaziBoyu + 6)
@@ -168,8 +168,8 @@ struct ParcaGorunumu: View {
 
     private static func gunAdi() -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "tr_TR")
-        f.dateFormat = "d MMMM EEEE"
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "EEEE, MMMM d"
         return f.string(from: Date())
     }
 
@@ -216,7 +216,7 @@ struct ParcaGorunumu: View {
     private func dondurmeKolu(_ p: Parca) -> some View {
         kol("arrow.triangle.2.circlepath")
             .offset(x: 6, y: -6)
-            .help("Çevirmek için sürükle, düzeltmek için çift tıkla")
+            .help("Drag to rotate, double-click to straighten")
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { _ in
@@ -280,32 +280,32 @@ struct ParcaGorunumu: View {
 
     @ViewBuilder private func menu(_ p: Parca) -> some View {
         if p.foto == nil {
-            Button("Yaz") { durum.duzenlenen = id }
-            Picker("Kâğıt", selection: bag(\.kagit)) { ForEach(Kagit.allCases, id: \.self) { Text($0.ad).tag($0) } }
-            Picker("Yazı boyu", selection: bag(\.yaziBoyu)) {
-                Text("Küçük").tag(13.0)
-                Text("Orta").tag(17.0)
-                Text("Büyük").tag(24.0)
-                Text("Dev").tag(38.0)
+            Button("Write") { durum.duzenlenen = id }
+            Picker("Paper", selection: bag(\.kagit)) { ForEach(Kagit.allCases, id: \.self) { Text($0.ad).tag($0) } }
+            Picker("Text size", selection: bag(\.yaziBoyu)) {
+                Text("Small").tag(13.0)
+                Text("Medium").tag(17.0)
+                Text("Large").tag(24.0)
+                Text("Huge").tag(38.0)
             }
         } else {
-            Toggle("Beyaz çerçeve", isOn: bag(\.cerceve))
+            Toggle("White frame", isOn: bag(\.cerceve))
         }
-        Menu("Döndür") {
-            Button("Düzelt") { dondur { _ in 0 } }
-            Button("Biraz sola") { dondur { $0 - 5 } }
-            Button("Biraz sağa") { dondur { $0 + 5 } }
-            Button("Sola 90°") { dondur { $0 - 90 } }
-            Button("Sağa 90°") { dondur { $0 + 90 } }
+        Menu("Rotate") {
+            Button("Straighten") { dondur { _ in 0 } }
+            Button("A bit left") { dondur { $0 - 5 } }
+            Button("A bit right") { dondur { $0 + 5 } }
+            Button("Left 90°") { dondur { $0 - 90 } }
+            Button("Right 90°") { dondur { $0 + 90 } }
         }
-        Toggle("Yerine kilitle", isOn: bag(\.kilitli))
+        Toggle("Lock in place", isOn: bag(\.kilitli))
         Divider()
-        Button("Yeni not (⌃⌘N)") { durum.notEkle?() }
-        Button("Fotoğraf as (⌃⌘P)") { durum.fotoEkle?() }
-        Button("Günün planı (⌃⌘L)") { durum.planEkle?() }
-        Button("Raptiye ayarları") { durum.panelAc?() }
+        Button("New note (⌃⌘N)") { durum.notEkle?() }
+        Button("Pin a photo (⌃⌘P)") { durum.fotoEkle?() }
+        Button("Today's plan (⌃⌘L)") { durum.planEkle?() }
+        Button("Raptiye Settings") { durum.panelAc?() }
         Divider()
-        Button("Duvardan kaldır", role: .destructive) { depo.sil(id) }
+        Button("Remove from wall", role: .destructive) { depo.sil(id) }
     }
 
     private func bag<T>(_ y: WritableKeyPath<Parca, T>) -> Binding<T> {
@@ -326,14 +326,14 @@ struct AnaPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Button { durum.notEkle?() } label: { Label("Not as", systemImage: "note.text.badge.plus").frame(maxWidth: .infinity) }
-                Button { durum.fotoEkle?() } label: { Label("Fotoğraf as", systemImage: "photo.badge.plus").frame(maxWidth: .infinity) }
+                Button { durum.notEkle?() } label: { Label("Pin a note", systemImage: "note.text.badge.plus").frame(maxWidth: .infinity) }
+                Button { durum.fotoEkle?() } label: { Label("Pin a photo", systemImage: "photo.badge.plus").frame(maxWidth: .infinity) }
             }
             .controlSize(.large)
-            Button { durum.planEkle?() } label: { Label("Günün planı", systemImage: "checklist").frame(maxWidth: .infinity) }
+            Button { durum.planEkle?() } label: { Label("Today's plan", systemImage: "checklist").frame(maxWidth: .infinity) }
                 .controlSize(.large)
 
-            Text(hedef ? "Bırak, asayım" : "Fotoğrafları buraya da sürükleyebilirsin")
+            Text(hedef ? "Drop to pin" : "You can also drag photos here")
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 80)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.purple.opacity(hedef ? 0.25 : 0.08)))
@@ -342,17 +342,17 @@ struct AnaPanel: View {
                     u.filter { $0.isFileURL }.compactMap { try? Data(contentsOf: $0) }.reduce(false) { depo.fotoEkle($1) || $0 }
                 } isTargeted: { hedef = $0 }
 
-            Toggle("Duvarı geçici olarak gizle", isOn: $gizli).onChange(of: gizli) { _, g in gizle(g) }
-            Toggle("Mac açılınca başlat", isOn: $giris).onChange(of: giris) { _, g in Giris.acik = g }
-            Toggle("Otomatik güncelle (sürüm \(Guncelleyici.surum))", isOn: $oto).onChange(of: oto) { _, y in Guncelleyici.acikMi = y }
+            Toggle("Hide the wall for now", isOn: $gizli).onChange(of: gizli) { _, g in gizle(g) }
+            Toggle("Open at login", isOn: $giris).onChange(of: giris) { _, g in Giris.acik = g }
+            Toggle("Update automatically (version \(Guncelleyici.surum))", isOn: $oto).onChange(of: oto) { _, y in Guncelleyici.acikMi = y }
 
-            Text("Yeni not: ⌃⌘N, fotoğraf: ⌃⌘P, plan: ⌃⌘L. Üstüne gelince çıkan sağ üstteki kolla döndür, sağ alttakiyle boyutlandır. Diğer seçenekler sağ tıkta.")
+            Text("New note: ⌃⌘N, photo: ⌃⌘P, plan: ⌃⌘L. Hover over an item: the top right handle rotates it, the bottom right one resizes it. Right-click for more.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
             HStack {
-                Text("Duvarda \(depo.parcalar.count) parça var").foregroundStyle(.secondary)
+                Text("On the wall: \(depo.parcalar.count)").foregroundStyle(.secondary)
                 Spacer()
-                Button("Raptiye'den çık") { NSApp.terminate(nil) }
+                Button("Quit Raptiye") { NSApp.terminate(nil) }
             }
         }
         .padding(20)

@@ -172,7 +172,7 @@ struct RafGorunumu: View {
                     .strokeBorder(renk.opacity(durum.surukleniyor ? 0.9 : 0),
                                   style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                 if raf.dosyalar.isEmpty {
-                    Label(durum.hedef ? "Bırak" : "Buraya sürükle", systemImage: "tray.and.arrow.down.fill")
+                    Label(durum.hedef ? "Drop it" : "Drag here", systemImage: "tray.and.arrow.down.fill")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color(nsColor: durum.palet[.baslik]))
                 } else {
@@ -196,10 +196,10 @@ struct RafGorunumu: View {
             if !raf.dosyalar.isEmpty || (!durum.muzikVar && !durum.sayacAcik) {
                 VStack(spacing: 0) {
                     if !raf.dosyalar.isEmpty {
-                        dugme("dot.radiowaves.left.and.right", "AirDrop ile gönder") { raf.airdrop() }
-                        dugme("xmark.bin.fill", "Rafı boşalt") { raf.bosalt() }
+                        dugme("dot.radiowaves.left.and.right", "Send with AirDrop") { raf.airdrop() }
+                        dugme("xmark.bin.fill", "Clear the shelf") { raf.bosalt() }
                     }
-                    if !durum.muzikVar && !durum.sayacAcik { dugme("gearshape.fill", "Ayarlar") { durum.ayarAc?() } }
+                    if !durum.muzikVar && !durum.sayacAcik { dugme("gearshape.fill", "Settings") { durum.ayarAc?() } }
                 }
                 .frame(width: 30)
             }
@@ -225,7 +225,7 @@ struct RafGorunumu: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(d.url.lastPathComponent) dosyasını raftan çıkar")
+            .accessibilityLabel("Remove \(d.url.lastPathComponent) from the shelf")
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(d.url.lastPathComponent)
@@ -237,7 +237,7 @@ struct RafGorunumu: View {
                 .font(.system(size: 22))
                 .foregroundStyle(Color(nsColor: durum.palet[.dugme]))
                 .frame(width: 42, height: 42)
-            Text("Hepsi (\(raf.dosyalar.count))")
+            Text("All (\(raf.dosyalar.count))")
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(Color(nsColor: durum.palet[.baslik]))
         }

@@ -23,8 +23,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private let sayac = Sayac()
     private let kelime = KelimeSor()
     private let sistem = Sistem()
+    private lazy var tamEkran = TamEkran(durum: durum)
     private var bilgiIsi: DispatchWorkItem?
-    private var golIsi: DispatchWorkItem?
     private var parlaIsi: DispatchWorkItem?
     private var sayacKisayolu: EventHotKeyRef?
     private let durum = Durum()
@@ -116,16 +116,18 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
             .store(in: &bagli)
         durum.$acik.removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] a in self?.calan.acikDegisti(a) }.store(in: &bagli)
-        skor.$canli.map(\.count).removeDuplicates().receive(on: DispatchQueue.main)
-            .sink { [weak self] n in
+        skor.$canli.map { Self.skorEnleri($0) }.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] en in
                 guard let self else { return }
-                withAnimation(Durum.acilma) { self.skorEnAyarla(n) }
+                withAnimation(Durum.acilma) {
+                    self.durum.solEn = en[0]
+                    self.durum.sagEn = en[1]
+                }
                 self.gosterGuncelle()
             }
             .store(in: &bagli)
         skor.acikMi = { [weak self] in self?.durum.skorAcik ?? false }
         skor.hatirlat = { [weak self] s in self?.bilgiGoster(Bilgi(simge: "soccerball", yazi: s, oran: nil), 10) }
-        skor.gol = { [weak self] in self?.golKutla() }
         skor.basla()
         ekleriKur()
         raf.suruklemeBitti = { [weak self] in
@@ -147,7 +149,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         let g = Guncelleyici(klasor: "adacik") { [weak self] in
             // Raftaki dosyalar kapanınca unutulur, o yüzden raf boşalana kadar beklenir.
             guard let self else { return false }
-            return !self.durum.acik && !self.durum.rafDolu && self.sayac.evre == .kapali && self.kelime.soru == nil && self.durum.skorEn == 0 && self.ayarPenceresi == nil
+            return !self.durum.acik && !self.durum.rafDolu && self.sayac.evre == .kapali && self.kelime.soru == nil && !self.durum.skorVar && self.ayarPenceresi == nil
         }
         g.basla()
         guncelleyici = g
@@ -166,8 +168,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         sayac.bitti = { [weak self] e in
             guard let self else { return }
             self.bilgiGoster(e == .calisma
-                ? Bilgi(simge: "cup.and.saucer.fill", yazi: "Mola zamanı, \(self.sayac.molaDk) dk", oran: nil)
-                : Bilgi(simge: "book.fill", yazi: "Mola bitti, tıkla başla", oran: nil), 12)
+                ? Bilgi(simge: "cup.and.saucer.fill", yazi: "Break time, \(self.sayac.molaDk) min", oran: nil)
+                : Bilgi(simge: "book.fill", yazi: "Break's over, click to start", oran: nil), 12)
             self.parlat()
         }
         kelime.$soru.map { $0 != nil }.removeDuplicates().receive(on: DispatchQueue.main)
@@ -182,7 +184,12 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         kelime.basla()
         sistem.goster = { [weak self] b in
             guard let self, self.durum.sistemAcik else { return }
-            self.bilgiGoster(b, 1.6)
+            if b.tamEkran {
+                // Tam ekranda adacık gizli olduğu için ayrı pencerede çıkar.
+                if let e = self.ekran, TamEkran.suAnMi(e) { self.tamEkran.goster(b, e) } else { self.bilgiGoster(b, 2.8) }
+            } else {
+                self.bilgiGoster(b, 1.6)
+            }
         }
         sistem.basla()
         NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
@@ -238,25 +245,13 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.2, execute: i)
     }
 
-    private func skorEnAyarla(_ n: Int) {
-        durum.skorEn = CGFloat(min(n, 2)) * (SkorGorunumu.en + (durum.golBuyuk ? SkorGorunumu.golEk : 0))
-    }
-
-    private func golKutla() {
-        golIsi?.cancel()
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) {
-            durum.golBuyuk = true
-            skorEnAyarla(skor.canli.count)
+    /// Her maçın yanda kaplayacağı yer.
+    private static func skorEnleri(_ l: [CanliMac]) -> [CGFloat] {
+        func en(_ m: CanliMac?) -> CGFloat {
+            guard let m else { return 0 }
+            return SkorGorunumu.en + (m.gol == nil ? 0 : SkorGorunumu.golEn)
         }
-        let i = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            withAnimation(Durum.kapanma) {
-                self.durum.golBuyuk = false
-                self.skorEnAyarla(self.skor.canli.count)
-            }
-        }
-        golIsi = i
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7, execute: i)
+        return [en(l.first { !$0.sag }), en(l.first { $0.sag })]
     }
 
     /// Müzik yokken adacık görünmez. Uygulama yeniden açılınca ayarlar gelir, böylece hep ulaşılabilir kalır.
@@ -300,7 +295,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private func muzikAyarla(_ v: Bool) {
         if durum.muzikVar != v {
             // Son iş müzikse önce adacık kapanır, içi boş kutuya dönüşmez.
-            if v || durum.rafGorunur || durum.skorEn > 0 || durum.sayacVar || durum.kelimeVar || durum.bilgi != nil {
+            if v || durum.rafGorunur || durum.skorVar || durum.sayacVar || durum.kelimeVar || durum.bilgi != nil {
                 withAnimation(Durum.acilma) {
                     durum.muzikVar = v
                     if !durum.ortaVar { durum.acik = false }
@@ -312,7 +307,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         gosterGuncelle()
     }
 
-    private func gosterGuncelle() { goster(durum.ortaVar || durum.skorEn > 0) }
+    private func gosterGuncelle() { goster(durum.ortaVar || durum.skorVar) }
 
     private func goster(_ g: Bool) {
         guard g != durum.gorunur else { return }
@@ -504,10 +499,10 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         m.removeAllItems()
         if let h = calan.hata { m.addItem(withTitle: h, action: nil, keyEquivalent: ""); m.addItem(.separator()) }
 
-        m.addItem(oge("Ayarlar…", #selector(renkleriAc), nil, false))
+        m.addItem(oge("Settings…", #selector(renkleriAc), nil, false))
         m.addItem(.separator())
-        m.addItem(oge("Mac açılınca başlat", #selector(girisDegistir), nil, SMAppService.mainApp.status == .enabled))
-        m.addItem(oge("Adacık'tan çık", #selector(cik), nil, false))
+        m.addItem(oge("Open at login", #selector(girisDegistir), nil, SMAppService.mainApp.status == .enabled))
+        m.addItem(oge("Quit Adacık", #selector(cik), nil, false))
     }
 
     private func oge(_ ad: String, _ s: Selector, _ deger: String?, _ secili: Bool) -> NSMenuItem {
@@ -523,7 +518,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     @objc private func renkleriAc() {
         if ayarPenceresi == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: Ayarlar(durum: durum, calan: calan, skor: skor, sayac: sayac, kelime: kelime)))
-            w.title = "Adacık ayarları"
+            w.title = "Adacık Settings"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.delegate = self

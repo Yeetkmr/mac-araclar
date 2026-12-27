@@ -45,8 +45,8 @@ enum Yapistirici {
     }
 
     static var izinYolu: String {
-        if #available(macOS 27.3, *) { return "Sistem ve Uygulama Korumasını Geçersiz Kıl, +, Pano" }
-        return "Gizlilik ve Güvenlik, Erişilebilirlik, Pano"
+        if #available(macOS 27.3, *) { return "System & App Protection Override > + > Pano" }
+        return "Privacy & Security > Accessibility > Pano"
     }
 
     /// Öndeki uygulamaya ⌘V gönderir.

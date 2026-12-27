@@ -20,12 +20,11 @@ final class Durum: ObservableObject {
     @Published var bilgi: Bilgi?
     /// Süre bitince kenarların parlaması.
     @Published var parla = false
-    /// Gol olunca skor bir süre büyür.
-    @Published var golBuyuk = false
     @Published var sayacAcik: Bool { didSet { UserDefaults.standard.set(sayacAcik, forKey: "sayac") } }
     @Published var sistemAcik: Bool { didSet { UserDefaults.standard.set(sistemAcik, forKey: "sistem") } }
-    /// Soldaki skor bölümünün eni. Maç yokken sıfır.
-    @Published var skorEn: CGFloat = 0
+    /// Yanlardaki skor bölümlerinin eni. Maç yokken sıfır, gol olunca dışa doğru uzar.
+    @Published var solEn: CGFloat = 0
+    @Published var sagEn: CGFloat = 0
     @Published var skorAcik: Bool { didSet { UserDefaults.standard.set(skorAcik, forKey: "skor") } }
     @Published var rafAcik: Bool { didSet { UserDefaults.standard.set(rafAcik, forKey: "raf") } }
     @Published var barBoyu: CGFloat = 24
@@ -77,18 +76,20 @@ final class Durum: ObservableObject {
     var acikBoy: CGFloat { rafUst + (rafGorunur ? 90 : 4) }
     /// Küçük hâlde ortadaki bölümün eni.
     var ortaEn: CGFloat { bilgi == nil ? Self.kapaliEn : 270 }
-    /// Golde skorun altta bıraktığı fazladan boy.
-    var skorBoy: CGFloat { barBoyu + (golBuyuk ? 10 : 0) }
+    var skorVar: Bool { solEn > 0 || sagEn > 0 }
+    /// İki yanda da maç varsa ortası boş kalsa bile çizilir.
+    private var ortaYer: CGFloat { ortaVar || (solEn > 0 && sagEn > 0) ? ortaEn : 0 }
     var boyut: CGSize {
         if !gorunur { return CGSize(width: 130, height: 0) }
         if acik { return CGSize(width: Self.acikEn, height: acikBoy) }
-        return CGSize(width: (ortaVar ? ortaEn : 0) + skorEn, height: skorBoy)
+        return CGSize(width: ortaYer + solEn + sagEn, height: barBoyu)
     }
     var ortaVar: Bool { muzikVar || rafGorunur || sayacVar || kelimeVar || bilgi != nil }
-    /// Skor yalnızca sola ekler: ortadaki bölüm yerinden oynamasın diye şekil bu kadar sola kayar.
+    /// Skor yanlara eklenir: ortadaki bölüm yerinden oynamasın diye şekil bu kadar kayar.
     var kayma: CGFloat {
         if acik || !gorunur { return 0 }
-        return ortaVar ? -skorEn / 2 : -(ortaEn + skorEn) / 2
+        if ortaYer > 0 { return (sagEn - solEn) / 2 }
+        return solEn > 0 ? -(ortaEn + solEn) / 2 : (ortaEn + sagEn) / 2
     }
 
     // Yaylar yarıda kesilince kaldığı hızdan devam eder, bu yüzden hızlı girip çıkınca sıçramaz.
@@ -240,10 +241,9 @@ struct Adacik: View {
         // İçerik hep sabit bir tuvalde durur. Büyüyüp küçülen yalnızca onu gösteren siyah şekil.
         ZStack(alignment: .top) {
             zemin.frame(width: b.width, height: b.height).clipShape(sekil).offset(x: durum.kayma)
-            if durum.skorEn > 0 {
+            if durum.skorVar {
                 SkorGorunumu(skor: skor, durum: durum)
-                    .frame(width: durum.skorEn, height: durum.skorBoy)
-                    .offset(x: -(durum.ortaEn + durum.skorEn) / 2)
+                    .frame(height: durum.barBoyu)
                     .opacity(durum.acik ? 0 : 1)
                     .animation(durum.acik ? .easeOut(duration: 0.08) : .easeOut(duration: 0.18).delay(0.10), value: durum.acik)
                     .transition(.opacity)
@@ -343,7 +343,7 @@ struct Adacik: View {
     private var rafOzeti: some View {
         HStack(spacing: 7) {
             Image(systemName: "tray.full.fill").foregroundStyle(Color(nsColor: durum.palet[.cizgi]))
-            Text("Rafta \(raf.dosyalar.count) dosya").foregroundStyle(Color(nsColor: durum.palet[.baslik]))
+            Text("On the shelf: \(raf.dosyalar.count)").foregroundStyle(Color(nsColor: durum.palet[.baslik]))
         }
         .font(.system(size: 12, weight: .medium))
         .frame(width: Durum.kapaliEn, height: durum.barBoyu)
@@ -382,7 +382,7 @@ struct Adacik: View {
                     .offset(x: sol + Durum.kapaliEn - 50, y: (bar - 15) / 2)
                     .opacity(a ? 0 : 1)
                     .animation(a ? .easeOut(duration: 0.08) : .easeOut(duration: 0.18).delay(0.10), value: a)
-                    .accessibilityLabel("Rafta \(raf.dosyalar.count) dosya")
+                    .accessibilityLabel("On the shelf: \(raf.dosyalar.count)")
             }
 
             // Büyük hâl: yazı ve düğmeler yerlerinde belirir.
@@ -411,9 +411,9 @@ struct Adacik: View {
             .offset(x: 18, y: ust + 54)
 
             HStack(spacing: 10) {
-                dugme("backward.fill", 17, "Önceki") { calan.onceki() }
-                dugme(p.caliyor ? "pause.fill" : "play.fill", 23, p.caliyor ? "Duraklat" : "Çal") { calan.calDuraklat() }
-                dugme("forward.fill", 17, "Sonraki") { calan.sonraki() }
+                dugme("backward.fill", 17, "Previous") { calan.onceki() }
+                dugme(p.caliyor ? "pause.fill" : "play.fill", 23, p.caliyor ? "Pause" : "Play") { calan.calDuraklat() }
+                dugme("forward.fill", 17, "Next") { calan.sonraki() }
             }
             .frame(width: 314)
             .modifier(Belirme(acik: a, gecikme: 0.11))
@@ -435,7 +435,7 @@ struct Adacik: View {
                     .foregroundStyle(Color(nsColor: durum.palet[.yazi]))
             }
             .buttonStyle(BasmaStili(isik: Color(nsColor: durum.palet[.dugme]), en: 30, boy: 30))
-            .accessibilityLabel("Ayarlar")
+            .accessibilityLabel("Settings")
             .modifier(Belirme(acik: a, gecikme: 0.08))
             .offset(x: 311, y: ust + 8)
             .allowsHitTesting(a)
@@ -449,7 +449,7 @@ struct Adacik: View {
                 .contentShape(Rectangle())
                 .onTapGesture { if a { calan.uygulamayiAc() } }
                 .offset(x: a ? 18 : sol + 10, y: a ? ust : (bar - kucuk) / 2)
-                .accessibilityLabel("Çalan uygulamayı aç")
+                .accessibilityLabel("Open the playing app")
 
             Cizgiler(caliyor: p.caliyor, renk: Color(nsColor: durum.palet[.cizgi]))
                 .frame(width: a ? 20 : 16, height: a ? 18 : 13)
@@ -480,7 +480,7 @@ struct Adacik: View {
         }
         .buttonStyle(BasmaStili(isik: renk, en: 24, boy: 24))
         .help(o.baslik)
-        .accessibilityLabel("Şuna geç: \(o.baslik)")
+        .accessibilityLabel("Switch to: \(o.baslik)")
     }
 
     private var kapak: some View {

@@ -21,7 +21,7 @@ final class Yakalama {
         guard !suruyor else { return }
         guard Yapistirici.izinVar else {
             Yapistirici.izinSayfasi()
-            balon.goster("Önce Pano'ya izin ver", Yapistirici.izinYolu)
+            balon.goster("Allow Pano first", Yapistirici.izinYolu)
             return
         }
         suruyor = true
@@ -33,24 +33,24 @@ final class Yakalama {
             var secili = baglam.secili
             if secili == nil { secili = await kopyala() }
             let s = (secili ?? "").trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-            guard !s.isEmpty else { balon.goster("Önce bir kelime seç", "Sonra ⌃⌘K"); return }
+            guard !s.isEmpty else { balon.goster("Select a word first", "Then press ⌃⌘K"); return }
             guard s.count <= 60, !s.contains(where: \.isNewline) else {
-                balon.goster("Bu çok uzun", "Tek kelime ya da kısa bir kalıp seç")
+                balon.goster("That's too long", "Select one word or a short phrase")
                 return
             }
             guard let id = depo.kelimeEkle(s, cumle: baglam.cumle) else { return }
             if let a = depo.al(id)?.ad { balon.goster(s, a); return }
-            balon.goster(s, "Çevriliyor…")
+            balon.goster(s, "Translating…")
             switch await Ceviri.cevir(s) {
             case .tamam(let t):
                 // Bu arada elle yazıldıysa ona dokunma.
                 if depo.al(id)?.ad == nil { depo.adlandir(id, t) }
                 balon.goster(s, depo.al(id)?.ad ?? t)
             case .dilYok:
-                balon.goster(s, "Deftere yazıldı. Çeviri için dili indir.")
+                balon.goster(s, "Saved. Download the language to translate.")
                 ceviriPenceresi()
             case .olmadi:
-                balon.goster(s, "Deftere yazıldı, Türkçesini Pano'da ekleyebilirsin")
+                balon.goster(s, "Saved. You can add the meaning in Pano.")
             }
         }
     }
@@ -118,7 +118,7 @@ final class Yakalama {
         guard !suruyor else { return }
         guard CGPreflightScreenCaptureAccess() else {
             _ = CGRequestScreenCaptureAccess()
-            balon.goster("Pano'ya ekran kaydı izni ver", "Sonra Pano'yu kapatıp aç")
+            balon.goster("Allow screen recording for Pano", "Then quit and reopen Pano")
             return
         }
         suruyor = true
@@ -138,9 +138,9 @@ final class Yakalama {
     private func okundu(_ s: String?) {
         suruyor = false
         guard let s else { return }
-        guard !s.isEmpty else { balon.goster("Burada yazı bulamadım", "Biraz daha geniş seçmeyi dene"); return }
+        guard !s.isEmpty else { balon.goster("No text found here", "Try selecting a larger area"); return }
         depo.metinKoy(s)
-        balon.goster("Yazı kopyalandı", String(s.prefix(80)).replacingOccurrences(of: "\n", with: " "))
+        balon.goster("Text copied", String(s.prefix(80)).replacingOccurrences(of: "\n", with: " "))
     }
 
     nonisolated private static func yaziyiBul(_ u: URL) -> String? {
@@ -163,7 +163,7 @@ final class Yakalama {
         guard #available(macOS 15, *) else { return }
         if pencere == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: DilPenceresi()))
-            w.title = "Pano: kelime çevirisi"
+            w.title = "Pano: Word Translation"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.center()
@@ -194,12 +194,12 @@ enum Ceviri {
 @available(macOS 15, *)
 struct DilPenceresi: View {
     @Yerel private var ayar: TranslationSession.Configuration?
-    @Yerel private var yazi = "Kelimelerin Türkçesini göstermek için İngilizce ve Türkçe çeviri dilleri bir kez indirilmeli. Çeviri bu Mac'te yapılır."
+    @Yerel private var yazi = "To show Turkish meanings, the English and Turkish translation languages need to be downloaded once. Translation happens on this Mac."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(yazi).fixedSize(horizontal: false, vertical: true)
-            Button("Dilleri indir") {
+            Button("Download Languages") {
                 if ayar == nil {
                     ayar = TranslationSession.Configuration(source: Ceviri.kaynak, target: Ceviri.hedef)
                 } else {
@@ -213,9 +213,9 @@ struct DilPenceresi: View {
         .translationTask(ayar) { o in
             do {
                 try await o.prepareTranslation()
-                yazi = "Tamam. Herhangi bir yerde bir kelime seçip ⌃⌘K'ye bas."
+                yazi = "Done. Select a word anywhere and press ⌃⌘K."
             } catch {
-                yazi = "İndirilemedi. Sistem Ayarları'nda Genel, Dil ve Bölge, Çeviri Dilleri bölümünden de indirebilirsin."
+                yazi = "Download failed. You can also get them in System Settings > General > Language & Region > Translation Languages."
             }
         }
     }

@@ -80,31 +80,31 @@ struct PanoGorunumu: View {
     }
 
     private var bosYazi: String {
-        if durum.suzgec == .kelime && durum.ara.isEmpty { return "Herhangi bir yerde bir kelime seçip ⌃⌘K'ye bas." }
-        return depo.kayitlar.isEmpty ? "Bir şey kopyala, burada belirsin." : "Eşleşen bir şey yok."
+        if durum.suzgec == .kelime && durum.ara.isEmpty { return "Select a word anywhere and press ⌃⌘K." }
+        return depo.kayitlar.isEmpty ? "Copy something and it will show up here." : "No matches."
     }
 
     private var ust: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(Renkler.vurgu)
-            TextField("Kopyaladıklarında ara", text: $durum.ara)
+            TextField("Search what you copied", text: $durum.ara)
                 .textFieldStyle(.plain).font(.system(size: 18)).foregroundStyle(Renkler.baslik).focused($odak)
             Menu {
-                Picker("Açma kısayolu", selection: $durum.kisayol) { ForEach(Kisayol.allCases, id: \.self) { Text($0.ad).tag($0) } }
-                Toggle("Kaydı duraklat", isOn: $depo.duraklatildi)
-                Toggle("Mac açılınca başlat", isOn: Binding(get: { Giris.acik }, set: { Giris.acik = $0; durum.objectWillChange.send() }))
-                Toggle("Otomatik güncelle", isOn: $oto)
+                Picker("Shortcut to open", selection: $durum.kisayol) { ForEach(Kisayol.allCases, id: \.self) { Text($0.ad).tag($0) } }
+                Toggle("Pause recording", isOn: $depo.duraklatildi)
+                Toggle("Open at login", isOn: Binding(get: { Giris.acik }, set: { Giris.acik = $0; durum.objectWillChange.send() }))
+                Toggle("Update automatically", isOn: $oto)
                 Divider()
-                Button("Kelime çevirisini hazırla") { durum.ceviriHazirla?() }
-                Button("Ekrandan yazı kopyala (⌃⌘T)") { durum.ekranOku?() }
+                Button("Set up word translation") { durum.ceviriHazirla?() }
+                Button("Copy text from screen (⌃⌘T)") { durum.ekranOku?() }
                 Divider()
-                Button("Geçmişi temizle (sabitler kalır)") { depo.temizle() }
-                Button("Pano'dan çık") { NSApp.terminate(nil) }
+                Button("Clear history (keeps pinned)") { depo.temizle() }
+                Button("Quit Pano") { NSApp.terminate(nil) }
                 Divider()
-                Text("Sürüm \(Guncelleyici.surum)")
+                Text("Version \(Guncelleyici.surum)")
             } label: { Image(systemName: "gearshape.fill").foregroundStyle(Renkler.yazi) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Ayarlar")
+                .accessibilityLabel("Settings")
                 .onChange(of: oto) { _, y in Guncelleyici.acikMi = y }
         }
         .padding(.horizontal, 18).frame(height: 54)
@@ -123,7 +123,7 @@ struct PanoGorunumu: View {
                     .background(Capsule().fill(a ? Renkler.vurgu : Renkler.vurgu.opacity(0.14)))
             }
             Spacer()
-            if depo.duraklatildi { Text("Kayıt duraklatıldı").font(.system(size: 11)).foregroundStyle(.orange) }
+            if depo.duraklatildi { Text("Recording paused").font(.system(size: 11)).foregroundStyle(.orange) }
         }
         .padding(.horizontal, 16).padding(.bottom, 10)
         .background(TasimaAlani())
@@ -149,16 +149,16 @@ struct PanoGorunumu: View {
     private func alt(_ k: Kayit?) -> some View {
         HStack(spacing: 14) {
             if durum.izinYok {
-                Button("Kendi yapıştırsın diye izin ver") { Yapistirici.izinSayfasi() }
+                Button("Allow automatic pasting") { Yapistirici.izinSayfasi() }
                     .help(Yapistirici.izinYolu)
                     .buttonStyle(.plain).foregroundStyle(.orange)
             }
             Spacer()
-            tus("↩", durum.izinYok ? "kopyala" : "yapıştır")
-            tus("⌘↩", "yalnızca kopyala")
-            tus("⌘P", k?.sabit == true ? "sabitten al" : "sabitle")
-            tus("⌘⌫", "sil")
-            tus("⇥", "tür")
+            tus("↩", durum.izinYok ? "copy" : "paste")
+            tus("⌘↩", "copy only")
+            tus("⌘P", k?.sabit == true ? "unpin" : "pin")
+            tus("⌘⌫", "delete")
+            tus("⇥", "type")
         }
         .font(.system(size: 11)).foregroundStyle(Renkler.yazi)
         .padding(.horizontal, 16).frame(height: 32)
@@ -194,7 +194,7 @@ struct Satir: View {
     }
 
     private var altYazi: String {
-        if k.tur == .kelime { return k.ad ?? "Türkçesi yok, sağda yazabilirsin" }
+        if k.tur == .kelime { return k.ad ?? "No translation yet, add it on the right" }
         return k.ad != nil ? ozet : Self.zaman(k.tarih)
     }
 
@@ -203,8 +203,8 @@ struct Satir: View {
         case .dosya:
             let y = k.metin.split(separator: "\n")
             let ilk = y.first.map { URL(fileURLWithPath: String($0)).lastPathComponent } ?? ""
-            return y.count > 1 ? "\(ilk) ve \(y.count - 1) dosya daha" : ilk
-        case .resim: return "Görsel, \(k.metin)"
+            return y.count > 1 ? "\(ilk) and \(y.count - 1) more" : ilk
+        case .resim: return "Image, \(k.metin)"
         default: return k.metin.prefix(200).split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         }
     }
@@ -226,13 +226,13 @@ struct Satir: View {
 
     private static let bicim: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
-        f.locale = Locale(identifier: "tr_TR")
+        f.locale = Locale(identifier: "en_US")
         f.unitsStyle = .short
         return f
     }()
 
     static func zaman(_ d: Date) -> String {
-        Date().timeIntervalSince(d) < 60 ? "az önce" : bicim.localizedString(for: d, relativeTo: Date())
+        Date().timeIntervalSince(d) < 60 ? "just now" : bicim.localizedString(for: d, relativeTo: Date())
     }
 }
 
@@ -281,7 +281,7 @@ struct Onizleme: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if k.sabit {
-                TextField(k.tur == .kelime ? "Türkçesini yaz" : "Bu kayda bir ad ver", text: $ad)
+                TextField(k.tur == .kelime ? "Type the Turkish meaning" : "Name this item", text: $ad)
                     .textFieldStyle(.plain).font(.system(size: 14, weight: .semibold)).foregroundStyle(Renkler.baslik)
                     .focused($adOdak)
                     .onSubmit { depo.adlandir(k.id, ad); durum.acilis += 1 }
@@ -320,7 +320,7 @@ struct Onizleme: View {
 
     private var bilgi: String {
         var p = [Satir.zaman(k.tarih)]
-        if k.tur == .metin { p.append("\(k.metin.count) karakter, \(k.metin.split(whereSeparator: \.isWhitespace).count) kelime") }
+        if k.tur == .metin { p.append("\(k.metin.count) characters, \(k.metin.split(whereSeparator: \.isWhitespace).count) words") }
         if k.tur == .resim || k.tur == .renk { p.append(k.metin) }
         return p.joined(separator: " · ")
     }

@@ -54,12 +54,12 @@ final class Sayac: ObservableObject {
         let t = Calendar.current
         let n = t.dateComponents([.day], from: t.startOfDay(for: Date()), to: t.startOfDay(for: hedefTarih)).day ?? -1
         if n < 0 { return nil }
-        return n == 0 ? "\(hedefAd) bugün" : "\(hedefAd): \(n) gün"
+        return n == 0 ? "\(hedefAd) is today" : "\(hedefAd): \(n) day\(n == 1 ? "" : "s")"
     }
 
     var bugunYazisi: String {
         let dk = Int(bugun / 60)
-        return dk >= 60 ? "Bugün \(dk / 60) sa \(dk % 60) dk" : "Bugün \(dk) dk"
+        return dk >= 60 ? "Today \(dk / 60)h \(dk % 60)m" : "Today \(dk)m"
     }
 
     var kalanYazisi: String {
@@ -196,7 +196,7 @@ struct SayacOzeti: View {
         HStack(spacing: 7) {
             Image(systemName: sayac.evre == .mola ? "cup.and.saucer.fill" : "book.fill")
                 .foregroundStyle(Color(nsColor: durum.palet[.cizgi]))
-            Text(sayac.duraklatildi ? "\(sayac.kalanYazisi), durdu" : sayac.kalanYazisi)
+            Text(sayac.duraklatildi ? "\(sayac.kalanYazisi), paused" : sayac.kalanYazisi)
                 .monospacedDigit()
                 .foregroundStyle(Color(nsColor: durum.palet[.baslik]))
         }
@@ -222,9 +222,9 @@ struct SayacSatiri: View {
             }
             .lineLimit(1)
             Spacer(minLength: 4)
-            dugme(sayac.evre == .kapali || sayac.duraklatildi ? "play.fill" : "pause.fill", "Sayacı başlat ya da duraklat") { sayac.bas() }
-            if sayac.evre != .kapali { dugme("stop.fill", "Sayacı bitir") { sayac.dur() } }
-            if !durum.muzikVar { dugme("gearshape.fill", "Ayarlar") { durum.ayarAc?() } }
+            dugme(sayac.evre == .kapali || sayac.duraklatildi ? "play.fill" : "pause.fill", "Start or pause the timer") { sayac.bas() }
+            if sayac.evre != .kapali { dugme("stop.fill", "Stop the timer") { sayac.dur() } }
+            if !durum.muzikVar { dugme("gearshape.fill", "Settings") { durum.ayarAc?() } }
         }
         .padding(.leading, 14).padding(.trailing, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -233,9 +233,9 @@ struct SayacSatiri: View {
 
     private var ustYazi: String {
         switch sayac.evre {
-        case .kapali: return "Çalışma, \(sayac.calismaDk) dk"
-        case .calisma: return "Çalışma \(sayac.kalanYazisi)"
-        case .mola: return "Mola \(sayac.kalanYazisi)"
+        case .kapali: return "Focus, \(sayac.calismaDk) min"
+        case .calisma: return "Focus \(sayac.kalanYazisi)"
+        case .mola: return "Break \(sayac.kalanYazisi)"
         }
     }
 

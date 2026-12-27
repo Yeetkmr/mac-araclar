@@ -8,12 +8,12 @@ enum Oge: String, CaseIterable {
 
     var ad: String {
         switch self {
-        case .zemin: return "Arka plan"
-        case .cizgi: return "Ses çizgileri"
-        case .sure: return "Süre çubuğu"
-        case .dugme: return "Düğmeler"
-        case .baslik: return "Şarkı adı"
-        case .yazi: return "Sanatçı ve süre yazısı"
+        case .zemin: return "Background"
+        case .cizgi: return "Sound bars"
+        case .sure: return "Progress bar"
+        case .dugme: return "Buttons"
+        case .baslik: return "Song title"
+        case .yazi: return "Artist and time"
         }
     }
 }
@@ -24,9 +24,9 @@ enum Kaynak: String, CaseIterable {
 
     var ad: String {
         switch self {
-        case .sabit: return "Seçtiğim renk"
-        case .kapak: return "Albüm kapağı"
-        case .duvar: return "Duvar kâğıdı"
+        case .sabit: return "My color"
+        case .kapak: return "Album cover"
+        case .duvar: return "Wallpaper"
         }
     }
 }
@@ -56,15 +56,15 @@ struct Palet: Equatable {
     }
 
     static let hazir: [HazirRenk] = [
-        HazirRenk(ad: "Mor", renk: mor),
-        HazirRenk(ad: "Lavanta", renk: NSColor(srgbRed: 0.79, green: 0.71, blue: 1.00, alpha: 1)),
-        HazirRenk(ad: "Pembe", renk: NSColor(srgbRed: 1.00, green: 0.47, blue: 0.76, alpha: 1)),
-        HazirRenk(ad: "Kırmızı", renk: NSColor(srgbRed: 1.00, green: 0.38, blue: 0.40, alpha: 1)),
-        HazirRenk(ad: "Turuncu", renk: NSColor(srgbRed: 1.00, green: 0.60, blue: 0.28, alpha: 1)),
-        HazirRenk(ad: "Yeşil", renk: NSColor(srgbRed: 0.38, green: 0.87, blue: 0.51, alpha: 1)),
-        HazirRenk(ad: "Turkuaz", renk: NSColor(srgbRed: 0.27, green: 0.85, blue: 0.85, alpha: 1)),
-        HazirRenk(ad: "Mavi", renk: NSColor(srgbRed: 0.35, green: 0.64, blue: 1.00, alpha: 1)),
-        HazirRenk(ad: "Beyaz", renk: NSColor(srgbRed: 0.95, green: 0.95, blue: 0.97, alpha: 1)),
+        HazirRenk(ad: "Purple", renk: mor),
+        HazirRenk(ad: "Lavender", renk: NSColor(srgbRed: 0.79, green: 0.71, blue: 1.00, alpha: 1)),
+        HazirRenk(ad: "Pink", renk: NSColor(srgbRed: 1.00, green: 0.47, blue: 0.76, alpha: 1)),
+        HazirRenk(ad: "Red", renk: NSColor(srgbRed: 1.00, green: 0.38, blue: 0.40, alpha: 1)),
+        HazirRenk(ad: "Orange", renk: NSColor(srgbRed: 1.00, green: 0.60, blue: 0.28, alpha: 1)),
+        HazirRenk(ad: "Green", renk: NSColor(srgbRed: 0.38, green: 0.87, blue: 0.51, alpha: 1)),
+        HazirRenk(ad: "Teal", renk: NSColor(srgbRed: 0.27, green: 0.85, blue: 0.85, alpha: 1)),
+        HazirRenk(ad: "Blue", renk: NSColor(srgbRed: 0.35, green: 0.64, blue: 1.00, alpha: 1)),
+        HazirRenk(ad: "White", renk: NSColor(srgbRed: 0.95, green: 0.95, blue: 0.97, alpha: 1)),
     ]
 }
 

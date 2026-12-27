@@ -7,9 +7,10 @@ struct CanliMac: Identifiable, Equatable {
     var depLogo: String
     var evSkor: String
     var depSkor: String
-    /// Arsenal ya da Fenerbahçe'nin attığı son gol: hangi taraf ve kaçıncı kutlama.
-    var golEv = 0
-    var golDep = 0
+    /// İlk maç solda, aynı anda ikincisi varsa sağda durur. Maç bitene kadar yeri değişmez.
+    var sag = false
+    /// Doluysa az önce gol atan takımımızın logosu.
+    var gol: String?
 }
 
 /// Arsenal ve Fenerbahçe maçlarını izler. Yalnızca maç oynanırken gösterir.
@@ -24,7 +25,7 @@ final class Skor: ObservableObject {
     var acikMi: () -> Bool = { true }
     /// Maça on beş dakika kala.
     var hatirlat: ((String) -> Void)?
-    var gol: (() -> Void)?
+    private var golIsleri: [String: DispatchWorkItem] = [:]
     private var hatirlatilan: Set<String> = []
 
     private static let takimlar = ["359", "436"]
@@ -57,7 +58,7 @@ final class Skor: ObservableObject {
             let k = m.tarih.timeIntervalSince(simdi)
             guard k > 60, k <= 15 * 60 else { continue }
             hatirlatilan.insert(m.id)
-            hatirlat?("\(m.ad), \(Int((k / 60).rounded())) dk")
+            hatirlat?("\(m.ad), \(Int((k / 60).rounded())) min")
         }
         let yakin = fikstur.values.filter {
             !bitti.contains($0.id) && $0.tarih < simdi.addingTimeInterval(180) && $0.tarih > simdi.addingTimeInterval(-4 * 3600)
@@ -114,8 +115,8 @@ final class Skor: ObservableObject {
         fiksturZamani = tamam ? Date() : Date().addingTimeInterval(-6 * 3600 + 300)
         if let (d, ad) = enYakin {
             let f = DateFormatter()
-            f.locale = Locale(identifier: "tr_TR")
-            f.dateFormat = "d MMMM EEEE HH.mm"
+            f.locale = Locale(identifier: "en_US")
+            f.dateFormat = "EEE, MMM d, HH:mm"
             let p = ad.components(separatedBy: " at ")
             siradaki = (p.count == 2 ? "\(p[1]) - \(p[0])" : ad) + ", " + f.string(from: d)
         }
@@ -137,10 +138,25 @@ final class Skor: ObservableObject {
         let depGol = (Int(dep) ?? 0) > (Int(k.depSkor) ?? 0) && Self.bizim(k.depLogo)
         k.evSkor = ev
         k.depSkor = dep
-        if evGol { k.golEv += 1 }
-        if depGol { k.golDep += 1 }
+        if evGol { k.gol = k.evLogo } else if depGol { k.gol = k.depLogo }
         if canli[i] != k { canli[i] = k }
-        if evGol || depGol { gol?() }
+        guard evGol || depGol else { return }
+        let id = k.id
+        golIsleri[id]?.cancel()
+        let bitir = DispatchWorkItem { [weak self] in
+            guard let self, let j = self.canli.firstIndex(where: { $0.id == id }) else { return }
+            withAnimation(Durum.kapanma) { self.canli[j].gol = nil }
+        }
+        golIsleri[id] = bitir
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7, execute: bitir)
+    }
+
+    /// Boş tarafa yerleştirir, önce sol dolar.
+    private func macEkle(_ m: CanliMac) {
+        guard canli.count < 2 else { return }
+        var y = m
+        y.sag = canli.contains { !$0.sag }
+        canli.append(y)
     }
 
     private func macBak(_ m: Mac) async {
@@ -180,7 +196,7 @@ final class Skor: ObservableObject {
         if let i = canli.firstIndex(where: { $0.id == m.id }) {
             skorYaz(i, ev.skor, dep.skor)
         } else {
-            canli.append(CanliMac(id: m.id, evLogo: ev.logo, depLogo: dep.logo, evSkor: ev.skor, depSkor: dep.skor))
+            macEkle(CanliMac(id: m.id, evLogo: ev.logo, depLogo: dep.logo, evSkor: ev.skor, depSkor: dep.skor))
         }
     }
 
@@ -198,15 +214,18 @@ final class Skor: ObservableObject {
     /// Maç beklemeden görünümü denemek için.
     func dene() {
         Task { @MainActor in
-            let a = "https://a.espncdn.com/i/teamlogos/soccer/500/359.png", f = "https://a.espncdn.com/i/teamlogos/soccer/500/436.png"
-            await logoAl(a)
-            await logoAl(f)
-            canli.removeAll { $0.id == "deneme" }
-            canli.append(CanliMac(id: "deneme", evLogo: a, depLogo: f, evSkor: "1", depSkor: "1"))
+            func l(_ n: Int) -> String { "https://a.espncdn.com/i/teamlogos/soccer/500/\(n).png" }
+            for n in [359, 363, 436, 432] { await logoAl(l(n)) }
+            canli.removeAll { $0.id.hasPrefix("deneme") }
+            macEkle(CanliMac(id: "deneme1", evLogo: l(359), depLogo: l(363), evSkor: "1", depSkor: "0"))
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            macEkle(CanliMac(id: "deneme2", evLogo: l(436), depLogo: l(432), evSkor: "1", depSkor: "1"))
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if let i = canli.firstIndex(where: { $0.id == "deneme1" }) { skorYaz(i, "2", "0") }
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if let i = canli.firstIndex(where: { $0.id == "deneme" }) { skorYaz(i, "1", "2") }
-            try? await Task.sleep(nanoseconds: 9_000_000_000)
-            canli.removeAll { $0.id == "deneme" }
+            if let i = canli.firstIndex(where: { $0.id == "deneme2" }) { skorYaz(i, "2", "1") }
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            canli.removeAll { $0.id.hasPrefix("deneme") }
         }
     }
 }
@@ -215,39 +234,60 @@ struct SkorGorunumu: View {
     @ObservedObject var skor: Skor
     @ObservedObject var durum: Durum
     static let en: CGFloat = 88
-    static let golEk: CGFloat = 20
+    /// Golde dışa doğru eklenen bölüm.
+    static let golEn: CGFloat = 96
 
     var body: some View {
-        HStack(spacing: 0) {
+        ZStack {
             ForEach(skor.canli) { m in
-                HStack(spacing: 6) {
-                    logo(m.evLogo, m.golEv)
-                    Text("\(m.evSkor)-\(m.depSkor)")
-                        .font(.system(size: 13, weight: .bold).monospacedDigit())
-                        .scaleEffect(durum.golBuyuk ? 1.35 : 1)
-                        .padding(.horizontal, durum.golBuyuk ? 5 : 0)
-                        .foregroundStyle(Color(nsColor: durum.palet[durum.golBuyuk ? .cizgi : .baslik]))
-                        .contentTransition(.numericText())
-                        .animation(.spring(response: 0.4, dampingFraction: 0.6), value: m)
-                        .fixedSize()
-                    logo(m.depLogo, m.golDep)
+                let en = m.sag ? durum.sagEn : durum.solEn
+                // Skor adacığa yapışık durur, gol bölümü hep dış tarafta açılır.
+                HStack(spacing: 0) {
+                    if !m.sag, let g = m.gol { golYazisi(g) }
+                    skorYazisi(m)
+                    if m.sag, let g = m.gol { golYazisi(g) }
                 }
-                .frame(width: Self.en + (durum.golBuyuk ? Self.golEk : 0))
+                .fixedSize()
+                .frame(width: en, height: durum.barBoyu, alignment: m.sag ? .leading : .trailing)
+                .offset(x: (m.sag ? 1 : -1) * (durum.ortaEn + en) / 2)
                 .transition(.opacity)
             }
         }
     }
 
-    /// Gol sayısı artınca logo birkaç kez zıplar.
-    private func logo(_ s: String, _ gol: Int) -> some View {
-        logoResmi(s).phaseAnimator([CGFloat(0), -5, 2, -4, 1], trigger: gol) { v, y in
-            v.offset(y: y).rotationEffect(.degrees(Double(y) * 2.5))
-        } animation: { _ in
-            .spring(response: 0.22, dampingFraction: 0.5)
+    private func skorYazisi(_ m: CanliMac) -> some View {
+        HStack(spacing: 6) {
+            logo(m.evLogo)
+            Text("\(m.evSkor)-\(m.depSkor)")
+                .font(.system(size: 13, weight: .bold).monospacedDigit())
+                .foregroundStyle(Color(nsColor: durum.palet[.baslik]))
+                .contentTransition(.numericText())
+                .animation(.spring(response: 0.4, dampingFraction: 0.6), value: m)
+                .fixedSize()
+            logo(m.depLogo)
         }
+        .frame(width: Self.en)
     }
 
-    @ViewBuilder private func logoResmi(_ s: String) -> some View {
+    /// Atan takımın logosu ve GOOOL! yazısı. Logo bar sınırını aşmadan hafifçe sallanır.
+    private func golYazisi(_ takim: String) -> some View {
+        HStack(spacing: 6) {
+            logo(takim)
+                .phaseAnimator([-9.0, 9.0]) { v, a in
+                    v.rotationEffect(.degrees(a))
+                } animation: { _ in
+                    .easeInOut(duration: 0.28)
+                }
+            Text("GOOOL!")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(Color(nsColor: durum.palet[.cizgi]))
+                .fixedSize()
+        }
+        .frame(width: Self.golEn)
+        .transition(.opacity)
+    }
+
+    @ViewBuilder private func logo(_ s: String) -> some View {
         let b = max(14, durum.barBoyu - 8)
         if let g = skor.logolar[s] {
             Image(decorative: g, scale: 1).resizable().interpolation(.high).scaledToFit().frame(width: b, height: b)

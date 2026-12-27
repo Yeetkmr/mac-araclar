@@ -10,6 +10,8 @@ struct Bilgi: Equatable {
     var yazi: String
     /// Doluysa yazının yanında çubuk çizilir.
     var oran: Double?
+    /// Tam ekran uygulamalarda da gösterilsin mi?
+    var tamEkran = false
 }
 
 struct BilgiGorunumu: View {
@@ -122,7 +124,7 @@ final class Sistem {
         sonSes = s
         let sessiz = s.kisik || s.duzey < 0.004
         let simge = sessiz ? "speaker.slash.fill" : s.duzey < 0.34 ? "speaker.wave.1.fill" : s.duzey < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
-        goster?(Bilgi(simge: simge, yazi: sessiz ? "Sessiz" : "%\(Int((s.duzey * 100).rounded()))", oran: sessiz ? 0 : s.duzey))
+        goster?(Bilgi(simge: simge, yazi: sessiz ? "Muted" : "\(Int((s.duzey * 100).rounded()))%", oran: sessiz ? 0 : s.duzey))
     }
 
     // MARK: Şarj
@@ -139,7 +141,7 @@ final class Sistem {
             prizde = p
             if ilk || once == p { return }
             let s = p ? "battery.100percent.bolt" : n > 60 ? "battery.75percent" : n > 25 ? "battery.50percent" : "battery.25percent"
-            goster?(Bilgi(simge: s, yazi: p ? "Şarjda, %\(n)" : "Pilde, %\(n)", oran: nil))
+            goster?(Bilgi(simge: s, yazi: p ? "Charging, \(n)%" : "On battery, \(n)%", oran: Double(n) / 100, tamEkran: true))
             return
         }
     }

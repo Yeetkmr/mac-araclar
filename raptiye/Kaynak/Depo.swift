@@ -7,12 +7,12 @@ enum Kagit: String, Codable, CaseIterable {
 
     var ad: String {
         switch self {
-        case .gece: return "Siyah, mor yazı"
-        case .mor: return "Mor"
-        case .lavanta: return "Lavanta"
-        case .sari: return "Sarı"
-        case .pembe: return "Pembe"
-        case .beyaz: return "Beyaz"
+        case .gece: return "Black, purple text"
+        case .mor: return "Purple"
+        case .lavanta: return "Lavender"
+        case .sari: return "Yellow"
+        case .pembe: return "Pink"
+        case .beyaz: return "White"
         }
     }
 

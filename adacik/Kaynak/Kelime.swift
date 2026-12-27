@@ -97,17 +97,17 @@ struct KelimeSatiri: View {
             if let s = kelime.soru {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.kelime).font(.system(size: 14, weight: .bold)).foregroundStyle(renk).lineLimit(1)
-                    Text(kelime.gosterildi ? s.anlam : s.cumle.isEmpty ? "Anlamı neydi?" : s.cumle)
+                    Text(kelime.gosterildi ? s.anlam : s.cumle.isEmpty ? "What does it mean?" : s.cumle)
                         .font(.system(size: 11, weight: kelime.gosterildi ? .semibold : .regular))
                         .foregroundStyle(Color(nsColor: durum.palet[.baslik]))
                         .lineLimit(2)
                 }
                 Spacer(minLength: 4)
                 if kelime.gosterildi {
-                    dugme("Bilemedim", dolu: false) { kelime.cevapla(bildi: false) }
-                    dugme("Bildim", dolu: true) { kelime.cevapla(bildi: true) }
+                    dugme("Forgot", dolu: false) { kelime.cevapla(bildi: false) }
+                    dugme("Knew it", dolu: true) { kelime.cevapla(bildi: true) }
                 } else {
-                    dugme("Göster", dolu: true) { withAnimation(.easeOut(duration: 0.15)) { kelime.gosterildi = true } }
+                    dugme("Show", dolu: true) { withAnimation(.easeOut(duration: 0.15)) { kelime.gosterildi = true } }
                 }
             }
         }
