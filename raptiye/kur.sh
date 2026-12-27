@@ -36,7 +36,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>simge</string>
 <key>CFBundleShortVersionString</key><string>$(cat "$KOK/SURUM")</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>$(cat "$KOK/SURUM")</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
@@ -53,6 +53,9 @@ pkill -x Raptiye 2>/dev/null || true
 mkdir -p "$HOME/Applications"
 rm -rf "$HEDEF"
 cp -R "$APP" "$HEDEF"
+# Derleme kopyası kalırsa Spotlight aynı uygulamayı iki kez gösterir.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$APP" 2>/dev/null || true
+rm -rf "$D"
 # Finder ve Spotlight yeni simgeyi hemen görsün.
 touch "$HEDEF"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HEDEF" 2>/dev/null || true
