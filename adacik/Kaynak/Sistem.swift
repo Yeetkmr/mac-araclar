@@ -12,6 +12,8 @@ struct Bilgi: Equatable {
     var oran: Double?
     /// Tam ekran uygulamalarda da gösterilsin mi?
     var tamEkran = false
+    /// Ekranda kalacağı saniye.
+    var sure = 1.6
 }
 
 struct BilgiGorunumu: View {
@@ -44,6 +46,12 @@ struct BilgiGorunumu: View {
 @MainActor
 final class Sistem {
     var goster: ((Bilgi) -> Void)?
+    let tuslar = SesTuslari()
+    /// Ses tuşlarını biz mi yönetelim?
+    var tuslarBizde: () -> Bool = { false }
+    /// Ekran gibi bazı çıkışların sesi buradan değiştirilemez, tuş o zaman macOS'a kalır.
+    private var ayarlanir = false
+    private var susmadanOnce: Double = 0.3
 
     private var aygit = AudioDeviceID(0)
     private var sesDinleyici: AudioObjectPropertyListenerBlock?
@@ -71,6 +79,8 @@ final class Sistem {
             MainActor.assumeIsolated { self?.aygitBagla() }
         }
         aygitBagla()
+        tuslar.bas = { [weak self] t in self?.tusaBasildi(t) ?? false }
+        tuslar.basla()
 
         pilBak(ilk: true)
         let ben = Unmanaged.passUnretained(self).toOpaque()
@@ -98,9 +108,11 @@ final class Sistem {
         var boy = UInt32(MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &boy, &yeni) == noErr, yeni != 0 else {
             aygit = 0
+            ayarlanir = false
             return
         }
         aygit = yeni
+        ayarlanir = Self.degisirMi(yeni, &d)
         let s: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.sesBak() } }
         sesDinleyici = s
         AudioObjectAddPropertyListenerBlock(yeni, &d, .main, s)
@@ -118,13 +130,69 @@ final class Sistem {
         return (Double(duzey), kisik != 0)
     }
 
+    private static func degisirMi(_ a: AudioDeviceID, _ ad: inout AudioObjectPropertyAddress) -> Bool {
+        var b = DarwinBoolean(false)
+        return AudioObjectHasProperty(a, &ad) && AudioObjectIsPropertySettable(a, &ad, &b) == noErr && b.boolValue
+    }
+
+    /// Ses hep beşin katlarında gezer: %31'deyken aç %35, kıs %30 yapar.
+    private func tusaBasildi(_ t: SesTuslari.Tus) -> Bool {
+        guard tuslarBizde(), ayarlanir, let s = sesOku() else { return false }
+        switch t {
+        case .ac, .kis:
+            let n = s.duzey * 20
+            let yakin = n.rounded()
+            // Aygıtlar değeri küsuratlı geri verebilir, çok yakınsa o basamakta sayılır.
+            let oturmus = abs(n - yakin) < 0.2
+            let hedef = t == .ac ? (oturmus ? yakin + 1 : n.rounded(.up)) : (oturmus ? yakin - 1 : n.rounded(.down))
+            guard duzeyYaz(min(20, max(0, hedef)) / 20) else { return false }
+            if s.kisik { _ = kisikYaz(false) }
+        case .sustur:
+            if !kisikYaz(!s.kisik) {
+                // Susturma düğmesi olmayan aygıtta ses sıfırlanır, yeniden basınca geri gelir.
+                if s.duzey > 0.004 {
+                    susmadanOnce = s.duzey
+                    guard duzeyYaz(0) else { return false }
+                } else {
+                    guard duzeyYaz(susmadanOnce) else { return false }
+                }
+            }
+        }
+        // En sonda ya da en başta değer değişmese de gösterge çıksın.
+        if let y = sesOku() {
+            sonSes = y
+            sesGoster(y)
+        }
+        return true
+    }
+
+    private func duzeyYaz(_ v: Double) -> Bool {
+        var d = Self.duzeyAdresi
+        var y = Float32(v)
+        return AudioObjectSetPropertyData(aygit, &d, 0, nil, UInt32(MemoryLayout<Float32>.size), &y) == noErr
+    }
+
+    private func kisikYaz(_ k: Bool) -> Bool {
+        var a = Self.kisikAdresi
+        guard Self.degisirMi(aygit, &a) else { return false }
+        var y: UInt32 = k ? 1 : 0
+        return AudioObjectSetPropertyData(aygit, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &y) == noErr
+    }
+
     private func sesBak() {
         guard let s = sesOku() else { return }
         if let o = sonSes, abs(o.duzey - s.duzey) < 0.004, o.kisik == s.kisik { return }
         sonSes = s
+        sesGoster(s)
+    }
+
+    private func sesGoster(_ s: (duzey: Double, kisik: Bool)) {
         let sessiz = s.kisik || s.duzey < 0.004
         let simge = sessiz ? "speaker.slash.fill" : s.duzey < 0.34 ? "speaker.wave.1.fill" : s.duzey < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
-        goster?(Bilgi(simge: simge, yazi: sessiz ? "Muted" : "\(Int((s.duzey * 100).rounded()))%", oran: sessiz ? 0 : s.duzey))
+        // Yüzde hep 0 ya da 5 ile biter.
+        let yuzde = max(5, Int((s.duzey * 20).rounded()) * 5)
+        // macOS'un göstergesi gizliyken tam ekranda da bizimki görünmeli.
+        goster?(Bilgi(simge: simge, yazi: sessiz ? "Muted" : "\(yuzde)%", oran: sessiz ? 0 : Double(yuzde) / 100, tamEkran: tuslarBizde()))
     }
 
     // MARK: Şarj
@@ -141,7 +209,7 @@ final class Sistem {
             prizde = p
             if ilk || once == p { return }
             let s = p ? "battery.100percent.bolt" : n > 60 ? "battery.75percent" : n > 25 ? "battery.50percent" : "battery.25percent"
-            goster?(Bilgi(simge: s, yazi: p ? "Charging, \(n)%" : "On battery, \(n)%", oran: Double(n) / 100, tamEkran: true))
+            goster?(Bilgi(simge: s, yazi: p ? "Charging, \(n)%" : "On battery, \(n)%", oran: Double(n) / 100, tamEkran: true, sure: 2.8))
             return
         }
     }

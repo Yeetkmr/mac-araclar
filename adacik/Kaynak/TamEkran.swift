@@ -36,7 +36,7 @@ final class TamEkran: ObservableObject {
         withAnimation(Durum.acilma) { acik = true }
         let i = DispatchWorkItem { [weak self] in self?.kapat() }
         isi = i
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8, execute: i)
+        DispatchQueue.main.asyncAfter(deadline: .now() + b.sure, execute: i)
     }
 
     private func kapat() {

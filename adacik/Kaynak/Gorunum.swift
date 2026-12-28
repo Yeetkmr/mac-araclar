@@ -21,6 +21,9 @@ final class Durum: ObservableObject {
     /// Süre bitince kenarların parlaması.
     @Published var parla = false
     @Published var sayacAcik: Bool { didSet { UserDefaults.standard.set(sayacAcik, forKey: "sayac") } }
+    @Published var macosSesGizle: Bool { didSet { UserDefaults.standard.set(macosSesGizle, forKey: "macosSesGizle") } }
+    /// Ses tuşlarını yakalama izni verildi ve çalışıyor.
+    @Published var sesIzni = false
     @Published var sistemAcik: Bool { didSet { UserDefaults.standard.set(sistemAcik, forKey: "sistem") } }
     /// Yanlardaki skor bölümlerinin eni. Maç yokken sıfır, gol olunca dışa doğru uzar.
     @Published var solEn: CGFloat = 0
@@ -45,6 +48,7 @@ final class Durum: ObservableObject {
         skorAcik = u.object(forKey: "skor") as? Bool ?? true
         rafAcik = u.object(forKey: "raf") as? Bool ?? true
         sayacAcik = u.object(forKey: "sayac") as? Bool ?? true
+        macosSesGizle = u.object(forKey: "macosSesGizle") as? Bool ?? true
         sistemAcik = u.object(forKey: "sistem") as? Bool ?? true
         for o in Oge.allCases {
             if let c = NSColor.onaltilik(u.string(forKey: "renk." + o.rawValue) ?? "") { secilen[o] = c }

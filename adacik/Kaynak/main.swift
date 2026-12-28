@@ -184,13 +184,14 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         kelime.basla()
         sistem.goster = { [weak self] b in
             guard let self, self.durum.sistemAcik else { return }
-            if b.tamEkran {
-                // Tam ekranda adacık gizli olduğu için ayrı pencerede çıkar.
-                if let e = self.ekran, TamEkran.suAnMi(e) { self.tamEkran.goster(b, e) } else { self.bilgiGoster(b, 2.8) }
-            } else {
-                self.bilgiGoster(b, 1.6)
-            }
+            // Tam ekranda adacık gizli olduğu için ayrı pencerede çıkar.
+            if b.tamEkran, let e = self.ekran, TamEkran.suAnMi(e) { self.tamEkran.goster(b, e) } else { self.bilgiGoster(b, b.sure) }
         }
+        sistem.tuslarBizde = { [weak self] in
+            guard let d = self?.durum else { return false }
+            return d.sistemAcik && d.macosSesGizle && d.sesIzni
+        }
+        sistem.tuslar.durumDegisti = { [weak self] v in self?.durum.sesIzni = v }
         sistem.basla()
         NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.sayac.gunDenetle() }

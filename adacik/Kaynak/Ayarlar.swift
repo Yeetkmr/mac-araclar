@@ -133,7 +133,17 @@ struct Ayarlar: View {
                     Text("Next: \(s)").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Toggle("Volume and battery indicator", isOn: $durum.sistemAcik)
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Volume and battery indicator", isOn: $durum.sistemAcik)
+                if durum.sistemAcik {
+                    Toggle("Hide the macOS volume popup", isOn: $durum.macosSesGizle)
+                    if durum.macosSesGizle && !durum.sesIzni {
+                        Button("Allow Access…") { SesTuslari.izinIste() }
+                        Text("System & App Protection Override > + > Adacık > Override System Protections. Then quit and reopen Adacık.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
             Toggle("File shelf", isOn: $durum.rafAcik)
             Toggle("Open at login", isOn: Binding(
                 get: { SMAppService.mainApp.status == .enabled },
