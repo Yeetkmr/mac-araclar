@@ -128,6 +128,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
         v.ustunde = { [weak self] u in
             guard let self else { return }
             if u { self.durum.ustunde = id } else if self.durum.ustunde == id { self.durum.ustunde = nil }
+            // Kol sürüklenirken fare dışarı taşarsa kapanmaz.
+            if !u, self.durum.ayarlanan == id, NSEvent.pressedMouseButtons == 0 { self.durum.ayarlanan = nil }
         }
         w.contentView = v
         paneller[p.id] = w

@@ -7,6 +7,8 @@ final class DuvarDurumu: ObservableObject {
     @Published var duzenlenen: UUID?
     /// Farenin üstünde durduğu parça.
     @Published var ustunde: UUID?
+    /// Kolları sağ tıktan açılan albüm kartı. Fare karttan çıkınca kapanır.
+    @Published var ayarlanan: UUID?
     var notEkle: (() -> Void)?
     var fotoEkle: (() -> Void)?
     var planEkle: (() -> Void)?
@@ -220,7 +222,12 @@ struct ParcaGorunumu: View {
             .onEnded { _ in bas = nil }
     }
 
-    private func kolVar(_ p: Parca) -> Bool { (durum.ustunde == id || donus != nil) && !p.kilitli }
+    private func kolVar(_ p: Parca) -> Bool {
+        if p.kilitli { return false }
+        // Albüm kartı sade durur, kolları yalnızca istenince çıkar.
+        if p.album != nil { return durum.ayarlanan == id }
+        return durum.ustunde == id || donus != nil
+    }
 
     private func kol(_ s: String) -> some View {
         Image(systemName: s)
@@ -300,6 +307,7 @@ struct ParcaGorunumu: View {
         if p.album != nil {
             Button("Next photo") { durum.okuyucu(id, depo).sonraki() }
             Button("Change album…") { durum.albumSec?(id) }
+            Button("Resize or rotate") { durum.ayarlanan = id }.disabled(p.kilitli)
         } else if p.foto == nil {
             Button("Write") { durum.duzenlenen = id }
             Picker("Paper", selection: bag(\.kagit)) { ForEach(Kagit.allCases, id: \.self) { Text($0.ad).tag($0) } }
