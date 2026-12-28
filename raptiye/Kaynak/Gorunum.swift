@@ -10,8 +10,20 @@ final class DuvarDurumu: ObservableObject {
     var notEkle: (() -> Void)?
     var fotoEkle: (() -> Void)?
     var planEkle: (() -> Void)?
+    var albumSec: ((UUID?) -> Void)?
     var panelAc: (() -> Void)?
     var pencereAyarla: ((UUID) -> Void)?
+    private var okuyucular: [UUID: AlbumOkuyucu] = [:]
+
+    func okuyucu(_ id: UUID, _ depo: Depo) -> AlbumOkuyucu {
+        if let o = okuyucular[id] { return o }
+        let o = AlbumOkuyucu()
+        o.gosterildi = { [weak depo] f in depo?.degistir(id) { $0.albumFoto = f } }
+        okuyucular[id] = o
+        return o
+    }
+
+    func okuyucuSil(_ id: UUID) { okuyucular[id] = nil }
 }
 
 @MainActor
@@ -35,7 +47,7 @@ struct ParcaGorunumu: View {
                     .shadow(color: .black.opacity(0.45), radius: bas == nil ? 7 : 16, y: bas == nil ? 4 : 10)
                     .overlay(alignment: .bottomTrailing) { if kolVar(p) { boyutKolu(p) } }
                     .overlay(alignment: .topTrailing) { if kolVar(p) && !yaziliyor { dondurmeKolu(p) } }
-                raptiye(p).offset(y: -9)
+                if p.album == nil { raptiye(p).offset(y: -9) }
             }
             .rotationEffect(.degrees(yaziliyor ? 0 : p.aci))
             .scaleEffect(bas == nil ? 1 : 1.02)
@@ -48,7 +60,13 @@ struct ParcaGorunumu: View {
     }
 
     @ViewBuilder private func govde(_ p: Parca, _ yaziliyor: Bool) -> some View {
-        if p.foto != nil {
+        if p.album != nil {
+            AlbumGorunumu(p: p, okuyucu: durum.okuyucu(id, depo))
+                .gesture(tasi(p))
+                .simultaneousGesture(TapGesture().onEnded {
+                    if AlbumOkuyucu.izinVar { durum.okuyucu(id, depo).sonraki() } else { durum.albumSec?(id) }
+                })
+        } else if p.foto != nil {
             Group {
                 if let resim {
                     Color.clear.overlay { Image(nsImage: resim).resizable().interpolation(.high).scaledToFill() }.clipped()
@@ -279,7 +297,10 @@ struct ParcaGorunumu: View {
     }
 
     @ViewBuilder private func menu(_ p: Parca) -> some View {
-        if p.foto == nil {
+        if p.album != nil {
+            Button("Next photo") { durum.okuyucu(id, depo).sonraki() }
+            Button("Change album…") { durum.albumSec?(id) }
+        } else if p.foto == nil {
             Button("Write") { durum.duzenlenen = id }
             Picker("Paper", selection: bag(\.kagit)) { ForEach(Kagit.allCases, id: \.self) { Text($0.ad).tag($0) } }
             Picker("Text size", selection: bag(\.yaziBoyu)) {
@@ -303,6 +324,7 @@ struct ParcaGorunumu: View {
         Button("New note (⌃⌘N)") { durum.notEkle?() }
         Button("Pin a photo (⌃⌘P)") { durum.fotoEkle?() }
         Button("Today's plan (⌃⌘L)") { durum.planEkle?() }
+        Button("Pin an album…") { durum.albumSec?(nil) }
         Button("Raptiye Settings") { durum.panelAc?() }
         Divider()
         Button("Remove from wall", role: .destructive) { depo.sil(id) }
@@ -330,8 +352,11 @@ struct AnaPanel: View {
                 Button { durum.fotoEkle?() } label: { Label("Pin a photo", systemImage: "photo.badge.plus").frame(maxWidth: .infinity) }
             }
             .controlSize(.large)
-            Button { durum.planEkle?() } label: { Label("Today's plan", systemImage: "checklist").frame(maxWidth: .infinity) }
-                .controlSize(.large)
+            HStack(spacing: 10) {
+                Button { durum.planEkle?() } label: { Label("Today's plan", systemImage: "checklist").frame(maxWidth: .infinity) }
+                Button { durum.albumSec?(nil) } label: { Label("Pin an album", systemImage: "photo.stack").frame(maxWidth: .infinity) }
+            }
+            .controlSize(.large)
 
             Text(hedef ? "Drop to pin" : "You can also drag photos here")
                 .foregroundStyle(.secondary)

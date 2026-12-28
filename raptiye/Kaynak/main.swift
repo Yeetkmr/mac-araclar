@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Combine
+import Photos
 import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
@@ -52,6 +53,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var paneller: [UUID: DuvarPaneli] = [:]
     private var anaPencere: NSWindow?
     private var gizli = false
+    /// Albümü değiştirilecek kart. Boşsa yenisi asılır.
+    private var albumKarti: UUID?
     private var bagli = Set<AnyCancellable>()
     private var kisayollar: [EventHotKeyRef?] = [nil, nil, nil]
     private var izleyici: Any?
@@ -65,6 +68,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
         durum.notEkle = { [weak self] in self?.notEkle() }
         durum.fotoEkle = { [weak self] in self?.fotoSec() }
         durum.planEkle = { [weak self] in self?.planEkle() }
+        durum.albumSec = { [weak self] id in self?.albumSec(id) }
         durum.panelAc = { [weak self] in self?.anaPencereyiAc() }
         durum.pencereAyarla = { [weak self] id in self?.yerlestir(id) }
 
@@ -99,6 +103,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
             w.delegate = nil
             w.orderOut(nil)
             paneller[id] = nil
+            durum.okuyucuSil(id)
         }
         for x in p {
             if paneller[x.id] == nil { panelKur(x) } else { yerlestir(x.id) }
@@ -170,6 +175,59 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ?? depo.ekle(Parca(en: 270, boy: 230, plan: [], planGunu: Parca.gun()))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             MainActor.assumeIsolated { self?.durum.duzenlenen = id }
+        }
+    }
+
+    private func albumSec(_ id: UUID?) {
+        albumKarti = id
+        NSApp.activate(ignoringOtherApps: true)
+        switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
+        case .authorized, .limited:
+            // Sağ tık menüsü kapandıktan sonra açılsın.
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.albumMenusu() } }
+        case .notDetermined:
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] s in
+                guard s == .authorized || s == .limited else { return }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.albumMenusu() } }
+            }
+        default:
+            if let u = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Photos") { NSWorkspace.shared.open(u) }
+        }
+    }
+
+    private func albumMenusu() {
+        // İzin sonradan verildiyse duvardaki kart yeni albüm seçmeden devam eder.
+        if let k = albumKarti, let p = depo.al(k), let a = p.album, durum.okuyucu(k, depo).resim == nil {
+            durum.okuyucu(k, depo).basla(a, p.albumFoto)
+            if durum.okuyucu(k, depo).uyari == nil { return }
+        }
+        let m = NSMenu()
+        m.autoenablesItems = false
+        for a in AlbumOkuyucu.albumler() {
+            let i = NSMenuItem(title: a.ad, action: #selector(albumSecildi(_:)), keyEquivalent: "")
+            i.target = self
+            i.representedObject = a.id
+            m.addItem(i)
+        }
+        m.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    @objc private func albumSecildi(_ i: NSMenuItem) {
+        guard let a = i.representedObject as? String else { return }
+        if let k = albumKarti {
+            depo.degistir(k) { $0.album = a; $0.albumFoto = nil }
+            return
+        }
+        // Apple'ın büyük fotoğraf widget'ıyla aynı yer ve boyda başlar.
+        let e = (NSScreen.screens.first ?? NSScreen.main)?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let boy = (Double(e.width) * 0.2046).rounded()
+        let id = depo.ekle(Parca(en: boy, boy: boy, album: a))
+        let x = (Double(e.minX) + Double(e.width) * 0.0095).rounded()
+        let y = (Double(e.maxY) - Double(e.height) * 0.0437 - boy).rounded()
+        depo.degistir(id) {
+            $0.aci = 0
+            $0.x = x
+            $0.y = y
         }
     }
 

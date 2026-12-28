@@ -61,6 +61,9 @@ struct Parca: Codable, Identifiable, Equatable {
     /// Doluysa günün planıdır. İsteğe bağlı olduğu için eski kayıtlar da okunur.
     var plan: [Madde]?
     var planGunu: String?
+    /// Doluysa Photos'taki bir albümü karıştıran karttır.
+    var album: String?
+    var albumFoto: String?
 
     /// Hangi açıda durursa dursun köşeler pencereden taşmasın diye bırakılan boşluk.
     var payX: Double {

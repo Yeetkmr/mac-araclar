@@ -40,6 +40,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSPhotoLibraryUsageDescription</key><string>Raptiye shows photos from the album you pick on your desktop. They stay on this Mac.</string>
 </dict></plist>
 P
 
