@@ -20,6 +20,9 @@ final class Durum: ObservableObject {
     @Published var bilgi: Bilgi?
     /// Süre bitince kenarların parlaması.
     @Published var parla = false
+    @Published var ses = SesHali(yuzde: 0, sessiz: false, ayarlanir: false)
+    /// Açık adacıkta ses çubuğu dursun mu?
+    @Published var sesAcik: Bool { didSet { UserDefaults.standard.set(sesAcik, forKey: "sesCubugu") } }
     @Published var sayacAcik: Bool { didSet { UserDefaults.standard.set(sayacAcik, forKey: "sayac") } }
     @Published var macosSesGizle: Bool { didSet { UserDefaults.standard.set(macosSesGizle, forKey: "macosSesGizle") } }
     /// Ses tuşlarını yakalama izni verildi ve çalışıyor.
@@ -47,6 +50,7 @@ final class Durum: ObservableObject {
         cam = u.bool(forKey: "cam")
         skorAcik = u.object(forKey: "skor") as? Bool ?? true
         rafAcik = u.object(forKey: "raf") as? Bool ?? true
+        sesAcik = u.object(forKey: "sesCubugu") as? Bool ?? true
         sayacAcik = u.object(forKey: "sayac") as? Bool ?? true
         macosSesGizle = u.object(forKey: "macosSesGizle") as? Bool ?? true
         sistemAcik = u.object(forKey: "sistem") as? Bool ?? true
@@ -69,12 +73,13 @@ final class Durum: ObservableObject {
         if kaynak == .sabit { degisti?() } else { kaynak = .sabit }
     }
 
-    static let pencere = CGSize(width: 700, height: 430)
+    static let pencere = CGSize(width: 700, height: 470)
     static let acikEn: CGFloat = 350
     static let kapaliEn: CGFloat = 210
     var rafGorunur: Bool { rafDolu || surukleniyor }
-    /// Açık adacıkta satırlar alt alta dizilir: müzik, sayaç, kelime, raf.
-    var sayacUst: CGFloat { barBoyu + (muzikVar ? 118 : 4) }
+    /// Açık adacıkta satırlar alt alta dizilir: müzik, ses, sayaç, kelime, raf.
+    var sesUst: CGFloat { barBoyu + (muzikVar ? 114 : 4) }
+    var sayacUst: CGFloat { barBoyu + (muzikVar ? 118 : 4) + (sesAcik ? 36 : 0) }
     var kelimeUst: CGFloat { sayacUst + (sayacAcik ? 56 : 0) }
     var rafUst: CGFloat { kelimeUst + (kelimeVar ? 66 : 0) }
     var acikBoy: CGFloat { rafUst + (rafGorunur ? 90 : 4) }
@@ -307,6 +312,13 @@ struct Adacik: View {
 
     @ViewBuilder private var satirlar: some View {
         let ara = durum.muzikVar ? 0.13 : 0.04
+        if durum.sesAcik {
+            SesSatiri(durum: durum)
+                .frame(width: 314, height: 32)
+                .modifier(Belirme(acik: durum.acik, gecikme: ara))
+                .offset(x: 18, y: durum.sesUst)
+                .allowsHitTesting(false)
+        }
         if durum.sayacAcik {
             SayacSatiri(sayac: sayac, durum: durum)
                 .frame(width: 322, height: 48)

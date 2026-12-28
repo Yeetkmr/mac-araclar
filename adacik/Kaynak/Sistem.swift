@@ -4,6 +4,51 @@ import CoreAudio
 import IOKit.ps
 import SwiftUI
 
+/// O anki ses. Yüzde hep beşin katıdır.
+struct SesHali: Equatable {
+    var yuzde: Int
+    var sessiz: Bool
+    /// HDMI gibi çıkışlarda ses buradan değiştirilemez.
+    var ayarlanir: Bool
+
+    var simge: String {
+        sessiz ? "speaker.slash.fill" : yuzde < 35 ? "speaker.wave.1.fill" : yuzde < 70 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+    }
+}
+
+/// Açık adacıktaki ses satırı. Yalnızca gösterir, ayar klavyeden yapılır.
+struct SesSatiri: View {
+    @ObservedObject var durum: Durum
+
+    var body: some View {
+        let renk = Color(nsColor: durum.palet[.sure])
+        let s = durum.ses
+        HStack(spacing: 10) {
+            Image(systemName: s.simge)
+                .font(.system(size: 12))
+                .foregroundStyle(Color(nsColor: durum.palet[.dugme]))
+                .frame(width: 20)
+            GeometryReader { alan in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(renk.opacity(0.24))
+                    Capsule().fill(renk)
+                        .frame(width: max(4, alan.size.width * CGFloat(s.sessiz ? 0 : s.yuzde) / 100))
+                        .animation(.spring(response: 0.22, dampingFraction: 0.85), value: s)
+                }
+                .frame(height: 4)
+                .frame(maxHeight: .infinity)
+            }
+            Text(s.sessiz ? "Muted" : "\(s.yuzde)%")
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(Color(nsColor: durum.palet[.yazi]))
+                .frame(width: 40, alignment: .trailing)
+        }
+        .opacity(s.ayarlanir ? 1 : 0.4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(s.sessiz ? "Volume, muted" : "Volume, \(s.yuzde)%")
+    }
+}
+
 /// Küçük adacıkta kısa süre görünen bilgi: ses, şarj, mola, maç hatırlatması.
 struct Bilgi: Equatable {
     var simge: String
@@ -47,6 +92,7 @@ struct BilgiGorunumu: View {
 final class Sistem {
     var goster: ((Bilgi) -> Void)?
     let tuslar = SesTuslari()
+    var sesDegisti: ((SesHali) -> Void)?
     /// Ses tuşlarını biz mi yönetelim?
     var tuslarBizde: () -> Bool = { false }
     /// Ekran gibi bazı çıkışların sesi buradan değiştirilemez, tuş o zaman macOS'a kalır.
@@ -109,6 +155,7 @@ final class Sistem {
         guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &boy, &yeni) == noErr, yeni != 0 else {
             aygit = 0
             ayarlanir = false
+            sesBildir(nil)
             return
         }
         aygit = yeni
@@ -118,6 +165,22 @@ final class Sistem {
         AudioObjectAddPropertyListenerBlock(yeni, &d, .main, s)
         AudioObjectAddPropertyListenerBlock(yeni, &k, .main, s)
         sonSes = sesOku()
+        sesBildir(sonSes)
+    }
+
+    private func sesBildir(_ s: (duzey: Double, kisik: Bool)?) {
+        guard let s else { sesDegisti?(SesHali(yuzde: 0, sessiz: true, ayarlanir: false)); return }
+        let sessiz = s.kisik || s.duzey < 0.004
+        let y = Int((s.duzey * 20).rounded()) * 5
+        sesDegisti?(SesHali(yuzde: sessiz ? y : max(5, y), sessiz: sessiz, ayarlanir: ayarlanir))
+    }
+
+    private func sustur(_ s: (duzey: Double, kisik: Bool)) -> Bool {
+        if kisikYaz(!s.kisik) { return true }
+        // Susturma düğmesi olmayan aygıtta ses sıfırlanır, yeniden basınca geri gelir.
+        guard s.duzey > 0.004 else { return duzeyYaz(susmadanOnce) }
+        susmadanOnce = s.duzey
+        return duzeyYaz(0)
     }
 
     private func sesOku() -> (duzey: Double, kisik: Bool)? {
@@ -148,15 +211,7 @@ final class Sistem {
             guard duzeyYaz(min(20, max(0, hedef)) / 20) else { return false }
             if s.kisik { _ = kisikYaz(false) }
         case .sustur:
-            if !kisikYaz(!s.kisik) {
-                // Susturma düğmesi olmayan aygıtta ses sıfırlanır, yeniden basınca geri gelir.
-                if s.duzey > 0.004 {
-                    susmadanOnce = s.duzey
-                    guard duzeyYaz(0) else { return false }
-                } else {
-                    guard duzeyYaz(susmadanOnce) else { return false }
-                }
-            }
+            guard sustur(s) else { return false }
         }
         // En sonda ya da en başta değer değişmese de gösterge çıksın.
         if let y = sesOku() {
@@ -187,6 +242,7 @@ final class Sistem {
     }
 
     private func sesGoster(_ s: (duzey: Double, kisik: Bool)) {
+        sesBildir(s)
         let sessiz = s.kisik || s.duzey < 0.004
         let simge = sessiz ? "speaker.slash.fill" : s.duzey < 0.34 ? "speaker.wave.1.fill" : s.duzey < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
         // Yüzde hep 0 ya da 5 ile biter.

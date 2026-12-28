@@ -191,6 +191,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
             guard let d = self?.durum else { return false }
             return d.sistemAcik && d.macosSesGizle && d.sesIzni
         }
+        sistem.sesDegisti = { [weak self] s in if self?.durum.ses != s { self?.durum.ses = s } }
         sistem.tuslar.durumDegisti = { [weak self] v in self?.durum.sesIzni = v }
         sistem.basla()
         NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
