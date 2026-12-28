@@ -59,6 +59,7 @@ struct Bilgi: Equatable {
     var tamEkran = false
     /// Ekranda kalacağı saniye.
     var sure = 1.6
+    var sesMi = false
 }
 
 struct BilgiGorunumu: View {
@@ -248,7 +249,7 @@ final class Sistem {
         // Yüzde hep 0 ya da 5 ile biter.
         let yuzde = max(5, Int((s.duzey * 20).rounded()) * 5)
         // macOS'un göstergesi gizliyken tam ekranda da bizimki görünmeli.
-        goster?(Bilgi(simge: simge, yazi: sessiz ? "Muted" : "\(yuzde)%", oran: sessiz ? 0 : Double(yuzde) / 100, tamEkran: tuslarBizde()))
+        goster?(Bilgi(simge: simge, yazi: sessiz ? "Muted" : "\(yuzde)%", oran: sessiz ? 0 : Double(yuzde) / 100, tamEkran: tuslarBizde(), sesMi: true))
     }
 
     // MARK: Şarj

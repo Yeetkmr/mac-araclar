@@ -21,7 +21,9 @@ final class Durum: ObservableObject {
     /// Süre bitince kenarların parlaması.
     @Published var parla = false
     @Published var ses = SesHali(yuzde: 0, sessiz: false, ayarlanir: false)
-    /// Açık adacıkta ses çubuğu dursun mu?
+    /// Ses az önce değişti: açık adacık aşağı doğru uzayıp çubuğu gösterir.
+    @Published var sesGorunur = false
+    /// Açık adacıkta da ses değişimi gösterilsin mi?
     @Published var sesAcik: Bool { didSet { UserDefaults.standard.set(sesAcik, forKey: "sesCubugu") } }
     @Published var sayacAcik: Bool { didSet { UserDefaults.standard.set(sayacAcik, forKey: "sayac") } }
     @Published var macosSesGizle: Bool { didSet { UserDefaults.standard.set(macosSesGizle, forKey: "macosSesGizle") } }
@@ -77,12 +79,13 @@ final class Durum: ObservableObject {
     static let acikEn: CGFloat = 350
     static let kapaliEn: CGFloat = 210
     var rafGorunur: Bool { rafDolu || surukleniyor }
-    /// Açık adacıkta satırlar alt alta dizilir: müzik, ses, sayaç, kelime, raf.
-    var sesUst: CGFloat { barBoyu + (muzikVar ? 114 : 4) }
-    var sayacUst: CGFloat { barBoyu + (muzikVar ? 118 : 4) + (sesAcik ? 36 : 0) }
+    /// Açık adacıkta satırlar alt alta dizilir: müzik, sayaç, kelime, raf, ses.
+    var sayacUst: CGFloat { barBoyu + (muzikVar ? 118 : 4) }
     var kelimeUst: CGFloat { sayacUst + (sayacAcik ? 56 : 0) }
     var rafUst: CGFloat { kelimeUst + (kelimeVar ? 66 : 0) }
-    var acikBoy: CGFloat { rafUst + (rafGorunur ? 90 : 4) }
+    /// Ses satırı en altta, öbür satırların yerini oynatmadan açılır.
+    var sesUst: CGFloat { rafUst + (rafGorunur ? 90 : 4) }
+    var acikBoy: CGFloat { sesUst + (sesGorunur ? 36 : 0) }
     /// Küçük hâlde ortadaki bölümün eni.
     var ortaEn: CGFloat { bilgi == nil ? Self.kapaliEn : 270 }
     var skorVar: Bool { solEn > 0 || sagEn > 0 }
@@ -312,12 +315,12 @@ struct Adacik: View {
 
     @ViewBuilder private var satirlar: some View {
         let ara = durum.muzikVar ? 0.13 : 0.04
-        if durum.sesAcik {
+        if durum.sesGorunur && durum.acik {
             SesSatiri(durum: durum)
-                .frame(width: 314, height: 32)
-                .modifier(Belirme(acik: durum.acik, gecikme: ara))
+                .frame(width: 314, height: 28)
                 .offset(x: 18, y: durum.sesUst)
                 .allowsHitTesting(false)
+                .transition(.opacity)
         }
         if durum.sayacAcik {
             SayacSatiri(sayac: sayac, durum: durum)

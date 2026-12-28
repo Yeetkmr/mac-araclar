@@ -144,7 +144,7 @@ struct Ayarlar: View {
                     }
                 }
             }
-            Toggle("Show volume when expanded", isOn: $durum.sesAcik)
+            Toggle("Show volume changes when expanded", isOn: $durum.sesAcik)
             Toggle("File shelf", isOn: $durum.rafAcik)
             Toggle("Open at login", isOn: Binding(
                 get: { SMAppService.mainApp.status == .enabled },

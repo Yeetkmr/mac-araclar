@@ -25,6 +25,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private let sistem = Sistem()
     private lazy var tamEkran = TamEkran(durum: durum)
     private var bilgiIsi: DispatchWorkItem?
+    private var sesIsi: DispatchWorkItem?
     private var parlaIsi: DispatchWorkItem?
     private var sayacKisayolu: EventHotKeyRef?
     private let durum = Durum()
@@ -184,6 +185,10 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         kelime.basla()
         sistem.goster = { [weak self] b in
             guard let self, self.durum.sistemAcik else { return }
+            if b.sesMi, self.durum.acik {
+                self.sesSatiriAc(b.sure)
+                return
+            }
             // Tam ekranda adacık gizli olduğu için ayrı pencerede çıkar.
             if b.tamEkran, let e = self.ekran, TamEkran.suAnMi(e) { self.tamEkran.goster(b, e) } else { self.bilgiGoster(b, b.sure) }
         }
@@ -226,6 +231,16 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         bilgiIsi?.cancel()
         if durum.bilgi == nil { ortaDegistir { $0.bilgi = b } } else { durum.bilgi = b }
         bilgiKapat(sure)
+    }
+
+    /// Açık adacığı aşağı uzatıp sesi gösterir, tuşlara basılmayınca toplanır.
+    private func sesSatiriAc(_ sure: Double) {
+        guard durum.sesAcik, !durum.surukleniyor else { return }
+        sesIsi?.cancel()
+        if !durum.sesGorunur { withAnimation(Durum.acilma) { durum.sesGorunur = true } }
+        let i = DispatchWorkItem { [weak self] in withAnimation(Durum.kapanma) { self?.durum.sesGorunur = false } }
+        sesIsi = i
+        DispatchQueue.main.asyncAfter(deadline: .now() + sure, execute: i)
     }
 
     private func bilgiKapat(_ sure: Double) {
