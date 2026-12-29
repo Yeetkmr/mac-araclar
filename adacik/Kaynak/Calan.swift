@@ -74,14 +74,21 @@ final class Calan: ObservableObject {
     private var oynaticiBilgi: [String: [String: Any]] = [:]
     private var oynaticiSureci: Process?
     private var izleniyor = false
+    /// Son listede çalanlar. Yenisi eklenirse ve seçilen susmuşsa otomatiğe dönülür.
+    private var calanlar: Set<String> = []
+    private var kayip: Date?
+    private var birakma: DispatchWorkItem?
+    /// Komutlar sırayla gider, art arda basınca biri öbürünün hedefini bozmaz.
+    private static let komutKuyrugu = DispatchQueue(label: "adacik.komut", qos: .userInteractive)
 
     /// macOS'un öne çıkardığı uygulamanın bilgisi.
     private var bilgi: [String: Any] = [:]
-    private var ekrandaki: [String: Any] { secilen.flatMap { oynaticiBilgi[$0] } ?? bilgi }
+    /// Seçilen uygulama zaten öndeyse anlık gelen bilgi kullanılır, değilse listedeki.
+    private var ekrandaki: [String: Any] { ondekiMi ? bilgi : secilen.flatMap { oynaticiBilgi[$0] } ?? bilgi }
     private static func kimlik(_ b: [String: Any]) -> String? {
         b["parentApplicationBundleIdentifier"] as? String ?? b["bundleIdentifier"] as? String
     }
-    /// Gösterilen uygulama aynı zamanda macOS'un öne çıkardığı mı? Sarma yalnızca o zaman çalışır.
+    /// Gösterilen uygulama aynı zamanda macOS'un öne çıkardığı mı?
     var ondekiMi: Bool { secilen == nil || secilen == Self.kimlik(bilgi) }
     var gosterilen: String? { secilen ?? Self.kimlik(bilgi) }
     private var surec: Process?
@@ -106,6 +113,7 @@ final class Calan: ObservableObject {
     // MARK: Dinleme
 
     func basla() {
+        if ardArdaHata == 0 { komut(["release"]) }
         let p = Self.perl(["stream", "--micros", "--debounce=40"])
         let boru = Pipe()
         p.standardOutput = boru
@@ -154,15 +162,26 @@ final class Calan: ObservableObject {
 
     /// Liste yalnızca adacık açıkken ya da elle seçim yapılmışken izlenir, boşuna pil harcamaz.
     func acikDegisti(_ acik: Bool) {
-        // Kapanınca, seçilen uygulama susmuşsa yeniden otomatiğe döner.
-        if !acik, let s = secilen, oynaticiBilgi[s]?["playing"] as? Bool != true { sec(nil) }
-        izleniyor = acik || secilen != nil
-        if izleniyor { oynaticiIzle() } else { oynaticiSureci?.terminate() }
+        birakma?.cancel()
+        if acik || secilen != nil {
+            izleniyor = true
+            oynaticiIzle()
+            return
+        }
+        // Kısa süre sonra yeniden açılırsa liste hazır olsun diye hemen bırakılmaz.
+        let i = DispatchWorkItem { [weak self] in
+            guard let self, self.secilen == nil else { return }
+            self.izleniyor = false
+            self.oynaticiSureci?.terminate()
+        }
+        birakma = i
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: i)
     }
 
     func sec(_ id: String?) {
         guard secilen != id else { return }
         beklenenCalma = nil
+        kayip = nil
         secilen = id
         guncelle()
     }
@@ -201,12 +220,32 @@ final class Calan: ObservableObject {
             if b[id] != nil, o["playing"] as? Bool != true { continue }
             b[id] = o
         }
+        // Şarkı değişirken uygulama bir an listeden düşebilir, seçim hemen bozulmaz.
+        if let s = secilen, b[s] == nil {
+            let k = kayip ?? Date()
+            kayip = k
+            if Date().timeIntervalSince(k) < 4 {
+                b[s] = oynaticiBilgi[s]
+                // Liste değişmezse yeni satır gelmez, sonucu bir kez daha sor.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4.1) { [weak self] in
+                    MainActor.assumeIsolated {
+                        guard let self, self.kayip == k else { return }
+                        self.oynaticilarGeldi(l)
+                    }
+                }
+            }
+        } else {
+            kayip = nil
+        }
         oynaticiBilgi = b
+        let simdiki = Set(b.filter { $0.value["playing"] as? Bool == true }.keys)
+        let yeniBaslayan = simdiki.subtracting(calanlar)
+        calanlar = simdiki
         let y = b.map { Oynatici(id: $0.key, baslik: $0.value["title"] as? String ?? "", caliyor: $0.value["playing"] as? Bool ?? false) }
             .sorted { $0.id < $1.id }
         if y != oynaticilar { oynaticilar = y }
         if let s = secilen {
-            if b[s] == nil { secilen = nil }
+            if b[s] == nil || (!simdiki.contains(s) && !yeniBaslayan.isEmpty) { secilen = nil; kayip = nil }
             guncelle()
         }
     }
@@ -284,12 +323,39 @@ final class Calan: ObservableObject {
         let p = Self.perl(arg)
         p.standardOutput = FileHandle.nullDevice
         p.qualityOfService = .userInteractive
-        try? p.run()
+        Self.komutKuyrugu.async {
+            do { try p.run() } catch { return }
+            p.waitUntilExit()
+        }
     }
 
-    /// Elle başka uygulama seçildiyse komut yalnızca ona gider.
+    /// Öndeki olmayan bir uygulamaya komut. Sonuç, sorun olursa bakılabilsin diye kayda düşer.
+    private func hedefeGonder(_ no: Int, _ konum: Int = 0) {
+        guard let s = secilen else { return }
+        let istemci = oynaticiBilgi[s]?["bundleIdentifier"] as? String ?? s
+        let p = Self.perl(["sendto", String(no), s, istemci, String(konum)])
+        let boru = Pipe()
+        p.standardOutput = boru
+        p.qualityOfService = .userInteractive
+        Self.komutKuyrugu.async {
+            do { try p.run() } catch { return }
+            let d = boru.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            let sonuc = String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            Self.kaydet("\(Date()) \(no) \(s) \(istemci) \(sonuc) \(p.terminationStatus)\n")
+        }
+    }
+
+    nonisolated private static func kaydet(_ s: String) {
+        let g = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Logs/mac-araclar", isDirectory: true)
+        try? FileManager.default.createDirectory(at: g, withIntermediateDirectories: true)
+        let y = g.appendingPathComponent("medya.txt")
+        let eski = (try? String(contentsOf: y, encoding: .utf8)) ?? ""
+        try? (String(eski.suffix(4000)) + s).write(to: y, atomically: true, encoding: .utf8)
+    }
+
     private func gonder(_ no: Int) {
-        if let s = secilen, !ondekiMi { komut(["sendto", String(no), s]) } else { komut(["send", String(no), "--force"]) }
+        if ondekiMi { komut(["send", String(no), "--force"]) } else { hedefeGonder(no) }
     }
 
     func calDuraklat() {
@@ -298,20 +364,22 @@ final class Calan: ObservableObject {
         p.konum = p.gecen(simdi)
         p.an = simdi
         p.caliyor.toggle()
-        beklenenCalma = (p.caliyor, simdi.addingTimeInterval(1.5))
+        beklenenCalma = (p.caliyor, simdi.addingTimeInterval(ondekiMi ? 1.5 : 3))
         parca = p
-        gonder(2)
+        // Başka uygulamaya aç-kapa yerine açıkça çal (0) ya da dur (1) denir.
+        gonder(ondekiMi ? 2 : p.caliyor ? 0 : 1)
     }
 
     func sonraki() { gonder(4) }
     func onceki() { gonder(5) }
 
     func sar(_ saniye: Double) {
-        guard ondekiMi, var p = parca else { return }
+        guard var p = parca else { return }
         p.konum = saniye
         p.an = Date()
         parca = p
-        komut(["seek", String(Int(max(0, saniye) * 1_000_000))])
+        let k = Int(max(0, saniye) * 1_000_000)
+        if ondekiMi { komut(["seek", String(k)]) } else { hedefeGonder(-1, k) }
     }
 
     func uygulamayiAc() {

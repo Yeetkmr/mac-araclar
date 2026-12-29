@@ -18,6 +18,15 @@ final class IlkTikView: NSHostingView<Adacik> {
 @MainActor
 final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     static weak var ortak: Uygulama?
+    private static let normalDavranis: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+    private static let tamDavranis: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+    /// Adacık şu an tam ekran bir uygulamanın üstünde açıldı.
+    private var tamUstte = false
+    /// İmleçle çağrıldı, imleç gidince kapanacak.
+    private var cagriAcik = false
+    private var kenarda = false
+    private var tamZamanlayici: Timer?
+    private var tamDisari: Date?
 
     private let calan = Calan()
     private let sayac = Sayac()
@@ -65,8 +74,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-        // Tam ekran uygulamalarda görünmez.
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        // Tam ekran uygulamalarda, imleç üst ortaya götürülmedikçe görünmez.
+        panel.collectionBehavior = Self.normalDavranis
         panel.ignoresMouseEvents = true
         panel.acceptsMouseMovedEvents = true
         let icerik = IlkTikView(rootView: Adacik(calan: calan, durum: durum, raf: raf, skor: skor, sayac: sayac, kelime: kelime))
@@ -190,7 +199,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
                 return
             }
             // Tam ekranda adacık gizli olduğu için ayrı pencerede çıkar.
-            if b.tamEkran, let e = self.ekran, TamEkran.suAnMi(e) { self.tamEkran.goster(b, e) } else { self.bilgiGoster(b, b.sure) }
+            if b.tamEkran, !self.tamUstte, let e = self.ekran, TamEkran.suAnMi(e) { self.tamEkran.goster(b, e) } else { self.bilgiGoster(b, b.sure) }
         }
         sistem.tuslarBizde = { [weak self] in
             guard let d = self?.durum else { return false }
@@ -365,7 +374,98 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         default:
             break
         }
+        kenarBak()
         fareBak()
+    }
+
+    // MARK: Tam ekran
+
+    /// Üst ortada adacığın durduğu yer.
+    private func kenarBolgesi(_ e: NSScreen, _ boy: CGFloat) -> NSRect {
+        let en = max(320, durum.boyut.width + 60)
+        return NSRect(x: e.frame.midX - en / 2, y: e.frame.maxY - boy, width: en, height: boy + 4)
+    }
+
+    /// Adacık gizliyken (tam ekranda ya da gösterecek bir şey yokken) imleç en üst kenara dayanınca gelir.
+    private func kenarBak() {
+        guard !cagriAcik, let e = ekran else { return }
+        let k = kenarBolgesi(e, 3).contains(NSEvent.mouseLocation)
+        guard k != kenarda else { return }
+        kenarda = k
+        guard k, !durum.surukleniyor else { return }
+        let tam = TamEkran.suAnMi(e)
+        guard tam || !durum.gorunur else { return }
+        // Geçerken değmesin, kısa bir an durması gerekir.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (tam ? 0.12 : 0.25)) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.cagriAcik, tam || !self.durum.gorunur,
+                      self.kenarBolgesi(e, tam ? 40 : 10).contains(NSEvent.mouseLocation) else { return }
+                self.cagir(e, tam)
+            }
+        }
+    }
+
+    private func cagir(_ e: NSScreen, _ tam: Bool) {
+        cagriAcik = true
+        tamUstte = tam
+        tamDisari = nil
+        if tam {
+            panel.orderOut(nil)
+            durum.acik = false
+            durum.gorunur = false
+            panel.collectionBehavior = Self.tamDavranis
+            panel.orderFrontRegardless()
+        }
+        // Pencere yerleştikten sonra yukarıdan insin.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // Bir süredir duraklatılmış şarkı varsa o, yoksa bugünkü çalışma görünür.
+                if !self.durum.muzikVar, self.calan.parca != nil { self.muzikAyarla(true) }
+                if !self.durum.ortaVar { self.durum.cagrildi = true }
+                self.gosterGuncelle()
+            }
+        }
+        let z = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tamBak(e) } }
+        RunLoop.main.add(z, forMode: .common)
+        tamZamanlayici = z
+    }
+
+    private func tamBak(_ e: NSScreen) {
+        fareBak()
+        let f = NSEvent.mouseLocation
+        let icte = kenarBolgesi(e, 40).contains(f) || alan.insetBy(dx: -16, dy: -16).contains(f)
+        if icte || durum.surukle != nil || durum.surukleniyor || ayarPenceresi != nil {
+            tamDisari = nil
+            return
+        }
+        let d = tamDisari ?? Date()
+        tamDisari = d
+        if Date().timeIntervalSince(d) > 0.4 { tamKapat() }
+    }
+
+    private func tamKapat() {
+        guard cagriAcik, tamZamanlayici != nil else { return }
+        tamZamanlayici?.invalidate()
+        tamZamanlayici = nil
+        // Tam ekranda hep gizlenir, masaüstünde yalnızca gösterecek bir şey yoksa.
+        if tamUstte || durum.cagrildi { goster(false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.durum.cagrildi = false
+                if self.tamUstte {
+                    self.panel.orderOut(nil)
+                    self.panel.collectionBehavior = Self.normalDavranis
+                    self.panel.orderFrontRegardless()
+                }
+                self.tamUstte = false
+                self.cagriAcik = false
+                self.kenarda = false
+                self.muzikDegisti(mevcut: self.calan.parca != nil, caliyor: self.calan.parca?.caliyor ?? false)
+                self.gosterGuncelle()
+            }
+        }
     }
 
     // MARK: Dosya sürükleme

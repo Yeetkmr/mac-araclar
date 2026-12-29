@@ -247,3 +247,17 @@ struct SayacSatiri: View {
         .accessibilityLabel(ad)
     }
 }
+
+/// Hiçbir şey yokken çağrılan küçük adacık: bugünkü çalışma süresi.
+struct CagriOzeti: View {
+    @ObservedObject var sayac: Sayac
+    @ObservedObject var durum: Durum
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "book.fill").foregroundStyle(Color(nsColor: durum.palet[.cizgi]))
+            Text(sayac.bugunYazisi).monospacedDigit().foregroundStyle(Color(nsColor: durum.palet[.baslik]))
+        }
+        .font(.system(size: 12, weight: .semibold))
+    }
+}

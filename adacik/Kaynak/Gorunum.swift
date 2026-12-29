@@ -16,6 +16,8 @@ final class Durum: ObservableObject {
     /// Sayaç çalışıyor ya da duraklatılmış.
     @Published var sayacVar = false
     @Published var kelimeVar = false
+    /// Gösterecek bir şey yokken imleçle çağrıldı.
+    @Published var cagrildi = false
     /// Kısa süreliğine görünen ses, şarj ve hatırlatma bilgisi.
     @Published var bilgi: Bilgi?
     /// Süre bitince kenarların parlaması.
@@ -96,7 +98,7 @@ final class Durum: ObservableObject {
         if acik { return CGSize(width: Self.acikEn, height: acikBoy) }
         return CGSize(width: ortaYer + solEn + sagEn, height: barBoyu)
     }
-    var ortaVar: Bool { muzikVar || rafGorunur || sayacVar || kelimeVar || bilgi != nil }
+    var ortaVar: Bool { muzikVar || rafGorunur || sayacVar || kelimeVar || cagrildi || bilgi != nil }
     /// Skor yanlara eklenir: ortadaki bölüm yerinden oynamasın diye şekil bu kadar kayar.
     var kayma: CGFloat {
         if acik || !gorunur { return 0 }
@@ -267,6 +269,8 @@ struct Adacik: View {
                     ozet { SayacOzeti(sayac: sayac, durum: durum) }.transition(.opacity)
                 } else if durum.rafDolu {
                     rafOzeti.transition(.opacity)
+                } else if durum.cagrildi {
+                    ozet { CagriOzeti(sayac: sayac, durum: durum) }.transition(.opacity)
                 }
                 kapaliBilgi
                 satirlar
@@ -423,7 +427,7 @@ struct Adacik: View {
             .offset(x: 76, y: ust)
 
             Group {
-                if p.sure > 0 { SureCubugu(parca: p, durum: durum) { calan.sar($0) }.allowsHitTesting(calan.ondekiMi) }
+                if p.sure > 0 { SureCubugu(parca: p, durum: durum) { calan.sar($0) } }
             }
             .frame(width: 314, height: 16)
             .modifier(Belirme(acik: a, gecikme: 0.08))

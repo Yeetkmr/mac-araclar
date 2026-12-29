@@ -23,4 +23,4 @@ Ayarlardan çık, `~/Applications/Adacik.app` dosyasını sil.
 
 ## Yapı
 - `Kaynak/`: uygulama (Swift)
-- `Yardimci/mediaremote-adapter/`: çalan şarkıyı okuyan açık kaynak araç, ungive, BSD-3-Clause, sürüm 9e9dcbe. `players.m` ile `players` ve `sendto` komutları bizim ekimiz
+- `Yardimci/mediaremote-adapter/`: çalan şarkıyı okuyan açık kaynak araç, ungive, BSD-3-Clause, sürüm 9e9dcbe. `players.m` ile `players`, `sendto` ve `release` komutları bizim ekimiz (hedefli komut yöntemi: github.com/3x-haust/Orbit, MIT)
