@@ -19,7 +19,6 @@ final class IlkTikView: NSHostingView<Adacik> {
 final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     static weak var ortak: Uygulama?
     private static let normalDavranis: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
-    private static let tamDavranis: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
     /// Adacık şu an tam ekran bir uygulamanın üstünde açıldı.
     private var tamUstte = false
     /// İmleçle çağrıldı, imleç gidince kapanacak.
@@ -41,7 +40,11 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
     private let raf = Raf()
     private let skor = Skor()
     private var guncelleyici: Guncelleyici?
+    /// İçeriğin o an bulunduğu pencere: normalde anaPanel, tam ekranda tamPanel.
     private var panel: AdacikPaneli!
+    /// Hiç gizlenmez. macOS 27, gizlenip başka alanda yeniden açılan pencereyi o alana almıyor.
+    private var anaPanel: AdacikPaneli!
+    private var tamPanel: AdacikPaneli!
     private let menu = NSMenu()
     private var ayarPenceresi: NSWindow?
     private var bagli = Set<AnyCancellable>()
@@ -64,20 +67,11 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Self.ortak = self
-        panel = AdacikPaneli(contentRect: NSRect(origin: .zero, size: Durum.pencere),
-                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.isMovable = false
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.animationBehavior = .none
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         // Tam ekran uygulamalarda, imleç üst ortaya götürülmedikçe görünmez.
-        panel.collectionBehavior = Self.normalDavranis
-        panel.ignoresMouseEvents = true
-        panel.acceptsMouseMovedEvents = true
+        anaPanel = Self.panelKur(Self.normalDavranis)
+        tamPanel = Self.panelKur(TamEkran.davranis)
+        panel = anaPanel
+        TamEkran.anaPencere = anaPanel
         let icerik = IlkTikView(rootView: Adacik(calan: calan, durum: durum, raf: raf, skor: skor, sayac: sayac, kelime: kelime))
         icerik.sizingOptions = []
         icerik.safeAreaRegions = []
@@ -163,6 +157,38 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         }
         g.basla()
         guncelleyici = g
+    }
+
+    private static func panelKur(_ d: NSWindow.CollectionBehavior) -> AdacikPaneli {
+        let p = AdacikPaneli(contentRect: NSRect(origin: .zero, size: Durum.pencere),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.isMovable = false
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        p.animationBehavior = .none
+        p.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        p.collectionBehavior = d
+        p.ignoresMouseEvents = true
+        p.acceptsMouseMovedEvents = true
+        return p
+    }
+
+    /// Adacığın içeriğini öbür pencereye taşır.
+    private func panelGec(_ yeni: AdacikPaneli) {
+        guard yeni !== panel, let v = panel.contentView else { return }
+        let eski: AdacikPaneli = panel
+        eski.ignoresMouseEvents = true
+        eski.contentView = NSView(frame: v.frame)
+        yeni.setFrame(eski.frame, display: false)
+        yeni.contentView = v
+        yeni.ignoresMouseEvents = true
+        iceride = false
+        fareZamanlayici?.invalidate()
+        fareZamanlayici = nil
+        panel = yeni
     }
 
     func applicationWillTerminate(_ n: Notification) {
@@ -295,12 +321,15 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         let bar = e.frame.maxY - e.visibleFrame.maxY
         durum.barBoyu = bar > 10 ? bar : 24
         let b = Durum.pencere
-        panel.setFrame(NSRect(x: (e.frame.midX - b.width / 2).rounded(), y: e.frame.maxY - b.height,
-                              width: b.width, height: b.height), display: true)
-        panel.orderFrontRegardless()
+        let r = NSRect(x: (e.frame.midX - b.width / 2).rounded(), y: e.frame.maxY - b.height, width: b.width, height: b.height)
+        anaPanel.setFrame(r, display: true)
+        tamPanel.setFrame(r, display: true)
+        anaPanel.orderFrontRegardless()
     }
 
     @objc private func alanDegisti() {
+        // Tam ekrandan çıkıldıysa içerik asıl pencereye hemen dönsün.
+        if tamUstte { tamKapat() }
         duvarOku()
     }
 
@@ -394,6 +423,7 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         kenarda = k
         guard k, !durum.surukleniyor else { return }
         let tam = TamEkran.suAnMi(e)
+        TamEkran.kaydet("imleç kenarda, tam ekran: \(tam), görünür: \(durum.gorunur)")
         guard tam || !durum.gorunur else { return }
         // Geçerken değmesin, kısa bir an durması gerekir.
         DispatchQueue.main.asyncAfter(deadline: .now() + (tam ? 0.12 : 0.25)) { [weak self] in
@@ -410,11 +440,16 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
         tamUstte = tam
         tamDisari = nil
         if tam {
-            panel.orderOut(nil)
             durum.acik = false
             durum.gorunur = false
-            panel.collectionBehavior = Self.tamDavranis
-            panel.orderFrontRegardless()
+            panelGec(tamPanel)
+            tamPanel.orderFrontRegardless()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let t = self?.tamPanel else { return }
+                    TamEkran.kaydet("çağrıldı, ekranda: \(TamEkran.ekranda(t))")
+                }
+            }
         }
         // Pencere yerleştikten sonra yukarıdan insin.
         DispatchQueue.main.async { [weak self] in
@@ -455,9 +490,8 @@ final class Uygulama: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowD
                 guard let self else { return }
                 self.durum.cagrildi = false
                 if self.tamUstte {
-                    self.panel.orderOut(nil)
-                    self.panel.collectionBehavior = Self.normalDavranis
-                    self.panel.orderFrontRegardless()
+                    self.panelGec(self.anaPanel)
+                    self.tamPanel.orderOut(nil)
                 }
                 self.tamUstte = false
                 self.cagriAcik = false
